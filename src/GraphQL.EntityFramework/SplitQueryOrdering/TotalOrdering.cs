@@ -119,9 +119,16 @@ class TotalOrdering(IModel model, Func<DbContext?> data)
 
     Origin GetOrigin(Expression expression)
     {
-        while (QueryChain.TryGetOperator(expression, out _, out var source))
+        while (expression.Type != typeof(string) &&
+               QueryChain.TryGetOperator(expression, out _, out var source))
         {
             expression = source;
+        }
+
+        // The characters of a string are in the order they are in, whatever the string was made from
+        if (expression.Type == typeof(string))
+        {
+            return Origin.Position;
         }
 
         if (IsRoot(expression))

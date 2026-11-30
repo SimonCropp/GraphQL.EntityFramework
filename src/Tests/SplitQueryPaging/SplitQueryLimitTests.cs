@@ -175,6 +175,33 @@ public class SplitQueryLimitTests
         await Assert.That(await applied.CountAsync()).IsEqualTo(PagingDbContext.Count);
     }
 
+    /// <summary>
+    /// The limits of a string, whose characters are in the order they are in, whatever it was made from.
+    /// </summary>
+    public static IEnumerable<Func<(string Name, Func<PagingDbContext, IQueryable<PagedCategory>> Query)>> StringLimits()
+    {
+        yield return () => ("String_first", _ => _.Categories.Where(_ => _.Name.FirstOrDefault() == 'C'));
+        yield return () => ("String_last", _ => _.Categories.Where(_ => _.Name.LastOrDefault() == 'y'));
+        yield return () => ("String_method_first", _ => _.Categories.Where(_ => _.Name.ToLower().FirstOrDefault() == 'c'));
+        yield return () => ("String_method_last", _ => _.Categories.Where(_ => _.Name.Trim().LastOrDefault() == 'y'));
+        yield return () => ("String_substring_first", _ => _.Categories.Where(_ => _.Name.Substring(1).FirstOrDefault() == 'a'));
+        yield return () => ("String_concat_first", _ => _.Categories.Where(_ => (_.Name + "x").FirstOrDefault() == 'C'));
+        yield return () => ("String_concat_method_last", _ => _.Categories.Where(_ => string.Concat(_.Name, "x").LastOrDefault() == 'x'));
+    }
+
+    [Test]
+    [MethodDataSource(nameof(StringLimits))]
+    public async Task Positional_string((string Name, Func<PagingDbContext, IQueryable<PagedCategory>> Query) limit)
+    {
+        await using var data = NewContext();
+        var query = limit.Query(data);
+
+        var applied = Apply(data, query);
+
+        await Assert.That(applied.Expression).IsSameReferenceAs(query.Expression);
+        await Assert.That(await applied.CountAsync()).IsEqualTo(20);
+    }
+
     // Two elements of the document can tie, and there is no key to add to the ordering of them
     [Test]
     public async Task Positional_ordered()
