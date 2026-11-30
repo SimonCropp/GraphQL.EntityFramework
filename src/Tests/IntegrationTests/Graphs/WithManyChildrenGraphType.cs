@@ -1,4 +1,5 @@
-﻿public class WithManyChildrenGraphType :
+﻿// ReSharper disable ConditionIsAlwaysTrueOrFalseAccordingToNullableAPIContract
+public class WithManyChildrenGraphType :
     EfObjectGraphType<IntegrationDbContext, WithManyChildrenEntity>
 {
     public WithManyChildrenGraphType(IEfGraphQLService<IntegrationDbContext> graphQlService) :

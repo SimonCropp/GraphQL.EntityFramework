@@ -161,7 +161,7 @@ partial class EfGraphQLService<TDbContext>
 
                 query = query.ApplyGraphQlArguments(context, names, false, omitQueryArguments);
 
-                query = includeAppender.ApplyProjection(context, fieldContext.Filters, query, disableTracking);
+                query = includeAppender.ApplyProjection(context, fieldContext.Filters, query, () => fieldContext.DbContext, disableTracking);
 
                 QueryLogger.Write(query);
 

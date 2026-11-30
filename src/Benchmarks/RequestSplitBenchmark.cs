@@ -113,6 +113,7 @@ public class RequestSplitBenchmark
 
         var model = database.Model;
         includeAppender = new(
+            model,
             NavigationReader.GetNavigationProperties(model),
             model.GetKeyNames(),
             ForeignKeyExtractor.GetForeignKeyProperties(model),
@@ -127,7 +128,7 @@ public class RequestSplitBenchmark
         await Execute(librarySchema, inMemoryArgumentsQuery);
         await Execute(plainSchema, simpleQuery);
 
-        projected = includeAppender.ApplyProjection<BenchmarkDbContext, ParentEntity>(capturedSimple, null, Parents);
+        projected = includeAppender.ApplyProjection(capturedSimple, null, Parents, () => database);
     }
 
     IQueryable<ParentEntity> Parents => database.Parents.AsNoTracking();
@@ -181,13 +182,13 @@ public class RequestSplitBenchmark
 
     [Benchmark]
     public System.Linq.Expressions.Expression ApplyProjection() =>
-        includeAppender.ApplyProjection<BenchmarkDbContext, ParentEntity>(capturedSimple, null, Parents).Expression;
+        includeAppender.ApplyProjection(capturedSimple, null, Parents, () => database).Expression;
 
     [Benchmark]
     public System.Linq.Expressions.Expression ApplyProjectionWithArguments()
     {
         var query = Parents.ApplyGraphQlArguments(capturedArguments, keyNames, true, false);
-        return includeAppender.ApplyProjection<BenchmarkDbContext, ParentEntity>(capturedArguments, null, query).Expression;
+        return includeAppender.ApplyProjection(capturedArguments, null, query, () => database).Expression;
     }
 
     [Benchmark]

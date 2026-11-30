@@ -8,7 +8,8 @@
         Filters<TDbContext>? filters,
         bool disableTracking,
         bool includeSqlInExceptions = false,
-        bool orderNavigationsByKey = true)
+        bool orderNavigationsByKey = true,
+        bool splitSideBySideCollections = false)
         where TDbContext : DbContext
     {
         EfGraphQLConventions.RegisterInContainer(
@@ -18,6 +19,7 @@
             _ => filters,
             disableTracking,
             includeSqlInExceptions,
+            splitSideBySideCollections: splitSideBySideCollections,
             orderNavigationsByKey: orderNavigationsByKey);
         await using var provider = services.BuildServiceProvider();
         using var schema = new Schema(provider);

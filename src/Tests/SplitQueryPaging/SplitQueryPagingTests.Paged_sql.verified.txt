@@ -1,0 +1,20 @@
+﻿[
+  SELECT [c].[Id], [c].[Name], [e0].[CategoryId], [e0].[Id], [e0].[Number], [e0].[SecondaryId]
+FROM (
+    SELECT [e].[Id], [e].[CategoryId], [e].[Number], [e].[Rank], [e].[SecondaryId]
+    FROM [Entities] AS [e]
+    ORDER BY [e].[Rank], [e].[Id]
+    OFFSET @p ROWS FETCH NEXT @p1 ROWS ONLY
+) AS [e0]
+INNER JOIN [Categories] AS [c] ON [e0].[CategoryId] = [c].[Id]
+ORDER BY [e0].[Rank], [e0].[Id],
+  SELECT [c2].[Id], [c2].[Owner], [c2].[ParentId], [e0].[Id]
+FROM (
+    SELECT [e].[Id], [e].[Rank]
+    FROM [Entities] AS [e]
+    ORDER BY [e].[Rank], [e].[Id]
+    OFFSET @p ROWS FETCH NEXT @p1 ROWS ONLY
+) AS [e0]
+INNER JOIN [Children] AS [c2] ON [e0].[Id] = [c2].[ParentId]
+ORDER BY [e0].[Rank], [e0].[Id], [c2].[Id]
+]

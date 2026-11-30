@@ -222,7 +222,7 @@
         var items = connection.Items!
             .Select(_ => _!)
             .ToList();
-        await Assert.That(items).IsEquivalentTo(new[] {"c", "d"}, CollectionOrdering.Matching);
+        await Assert.That(items).IsEquivalentTo(["c", "d"], CollectionOrdering.Matching);
     }
 
     [Test]

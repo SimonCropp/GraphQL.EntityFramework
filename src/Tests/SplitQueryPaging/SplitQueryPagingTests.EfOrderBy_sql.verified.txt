@@ -1,0 +1,18 @@
+﻿[
+  SELECT [c].[Id], [c].[Name], [d0].[CategoryId], [d0].[Id], [d0].[Number]
+FROM (
+    SELECT TOP(@p) [d].[Id], [d].[CategoryId], [d].[Number], [d].[Rank]
+    FROM [DefaultOrdereds] AS [d]
+    ORDER BY [d].[Rank] DESC, [d].[Id]
+) AS [d0]
+INNER JOIN [Categories] AS [c] ON [d0].[CategoryId] = [c].[Id]
+ORDER BY [d0].[Rank] DESC, [d0].[Id],
+  SELECT [p1].[Id], [p1].[Owner], [p1].[ParentId], [d0].[Id]
+FROM (
+    SELECT TOP(@p) [d].[Id], [d].[Rank]
+    FROM [DefaultOrdereds] AS [d]
+    ORDER BY [d].[Rank] DESC, [d].[Id]
+) AS [d0]
+INNER JOIN [PagedDefaultOrderedChild] AS [p1] ON [d0].[Id] = [p1].[ParentId]
+ORDER BY [d0].[Rank] DESC, [d0].[Id], [p1].[Id]
+]

@@ -1,0 +1,103 @@
+﻿{
+  target: {
+    exception: {
+      $type: Exception,
+      Type: Exception,
+      Message:
+Failed to execute query for field `baseEntities`
+GraphType: GraphQL.Types.NonNullGraphType`1[[GraphQL.Types.ListGraphType`1[[BaseGraphType, GraphQL.EntityFramework.Tests, Version={Scrubbed}, Culture=neutral, PublicKeyToken=ef9e5a364f5893c5]], GraphQL, Version={Scrubbed}, Culture=neutral, PublicKeyToken=e6238258560628ee]]
+TSource: System.Object
+TReturn: BaseEntity
+DisableTracking: False
+HasId: True
+KeyNames: Id
+Query: (omitted, pass includeSqlInExceptions when registering to include the generated sql),
+      InnerException: {
+        $type: DbQueryConcurrencyException,
+        Type: DbQueryConcurrencyException,
+        Message: The results of a split query could not be correlated because the data was modified concurrently while the query was executing. Re-execute the query, or execute it within a serializable or snapshot transaction to prevent concurrent modifications.
+      }
+    },
+    retried: {
+      baseEntities: [
+        {
+          property: Parent1,
+          childrenFromInterface: {
+            items: [
+              {
+                property: ChildFromBase1
+              }
+            ]
+          },
+          childrenFromDerived: {
+            items: [
+              {
+                property: ChildFromDerived1
+              }
+            ]
+          }
+        },
+        {
+          property: Parent2,
+          childrenFromInterface: {
+            items: [
+              {
+                property: ChildFromBase2
+              }
+            ]
+          },
+          childrenFromDerived: {
+            items: [
+              {
+                property: ChildFromDerived2
+              }
+            ]
+          }
+        }
+      ]
+    }
+  },
+  sql: [
+    {
+      Text:
+select   case when b.Discriminator = N'DerivedWithNavigationEntity' then cast (1 as bit) else cast (0 as bit) end,
+         b.Id,
+         b.Property,
+         case when b.Discriminator = N'DerivedEntity' then cast (1 as bit) else cast (0 as bit) end
+from     BaseEntities as b
+order by b.Property,
+         b.Id
+    },
+    Concurrent insert,
+    {
+      Text:
+select   d0.Id,
+         d0.ParentId,
+         d0.Property,
+         d0.TypedParentId,
+         b.Id
+from     BaseEntities as b
+         inner join
+         DerivedChildEntities as d0
+         on b.Id = d0.TypedParentId
+order by b.Property,
+         b.Id,
+         d0.Id
+    },
+    {
+      Text:
+select   d2.Id,
+         d2.ParentId,
+         d2.Property,
+         d2.TypedParentId,
+         b.Id
+from     BaseEntities as b
+         inner join
+         DerivedChildEntities as d2
+         on b.Id = d2.ParentId
+order by b.Property,
+         b.Id,
+         d2.Id
+    }
+  ]
+}
