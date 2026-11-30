@@ -20,7 +20,8 @@ static class SplitQueryOrdering
 
     /// <param name="data">
     /// Only called when it is needed, since a resolver that builds its own query can have a field
-    /// context that a DbContext can not be resolved from.
+    /// context that a DbContext can not be resolved from. Null when one can not be. A limit that
+    /// needs it is then left as it is, and the query is not split.
     /// </param>
     /// <param name="limitFollows">
     /// Whether the caller limits the rows after this, so the limit is not part of the query yet.
@@ -33,12 +34,17 @@ static class SplitQueryOrdering
     /// Whether what is done with the query after this is up to a caller that is not known, and so
     /// whether it is split or limited is not.
     /// </param>
+    /// <param name="loadsCollection">
+    /// Whether the query can load a collection once it is complete. One that loads none has the one
+    /// statement however it is executed. Only called when a limit could not be ordered.
+    /// </param>
     public static IQueryable<TItem> Apply<TItem>(
         IQueryable<TItem> query,
         IModel model,
-        Func<DbContext> data,
+        Func<DbContext?> data,
         bool limitFollows,
-        bool callerComposes)
+        bool callerComposes,
+        Func<bool> loadsCollection)
         where TItem : class
     {
         // Not a query of EF, such as a list a resolver returned as a queryable
@@ -64,9 +70,11 @@ static class SplitQueryOrdering
         //       https://github.com/dotnet/efcore/commit/69af7468a80d592c78bed3af0130148ccdee9c9a
         expression = PagedOrdering.Apply(expression, ordering, limitFollows, callerComposes);
 
-        // With only the one statement, there is no other for it to disagree with
-        if (ordering.IsUndetermined ||
-            NondeterminismFinder.Find(expression))
+        // With only the one statement, there is no other for it to disagree with. A query that loads
+        // no collection has only the one as it is, and AsSingleQuery would do nothing to it.
+        if ((ordering.IsUndetermined ||
+             NondeterminismFinder.Find(expression)) &&
+            loadsCollection())
         {
             expression = Expression.Call(null, asSingleQueryMethod.MakeGenericMethod(typeof(TItem)), expression);
         }
@@ -79,7 +87,7 @@ static class SplitQueryOrdering
         return query.Provider.CreateQuery<TItem>(expression);
     }
 
-    static bool CanBeSplit(Expression expression, IModel model, Func<DbContext> data, bool callerComposes)
+    static bool CanBeSplit(Expression expression, IModel model, Func<DbContext?> data, bool callerComposes)
     {
         var chosen = SplittingFinder.Find(expression);
         if (chosen is not null)
@@ -89,12 +97,13 @@ static class SplitQueryOrdering
 
         // The caller can still call AsSplitQuery, where the provider has it. The options of the context
         // are not looked at, since a DbContext can not always be resolved for a caller that composes.
-        if (callerComposes)
+        if (callerComposes ||
+            data() is not { } context)
         {
             return IsRelational(model);
         }
 
-        foreach (var extension in data().GetService<IDbContextOptions>().Extensions)
+        foreach (var extension in context.GetService<IDbContextOptions>().Extensions)
         {
             if (extension is RelationalOptionsExtension relational)
             {

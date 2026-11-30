@@ -45,6 +45,12 @@ public class SplitQueryLimitTests
         yield return () => ("Anonymous_composite", data => data.Entities.Where(_ => data.Set<PagedComposite>().Select(_ => new {_.Group, _.Number, _.Rank}).OrderBy(_ => _.Rank).Take(5).Any(x => x.Number == _.Number)));
         yield return () => ("Anonymous_shadow", data => data.Entities.Where(_ => data.Set<PagedShadowKey>().Select(_ => new {Key = EF.Property<int>(_, "ShadowId"), _.Number, _.Rank}).OrderBy(_ => _.Rank).Take(5).Any(x => x.Number == _.Number)));
         yield return () => ("Dto", data => data.Entities.Where(_ => data.Entities.Select(_ => new Dto {Id = _.Id, Rank = _.Rank}).OrderBy(_ => _.Rank).Take(5).Any(x => x.Id == _.Id)));
+        // An entity that a lambda constructed has the key only when the lambda gave it one
+        yield return () => ("Entity_constructed", data => data.Entities.Where(_ => data.Entities.Select(_ => new PagedEntity {Id = _.Id, Rank = _.Rank}).OrderBy(_ => _.Rank).Take(5).Any(x => x.Id == _.Id)));
+        yield return () => ("Entity_constructed_where", data => data.Entities.Where(_ => data.Entities.Select(_ => new PagedEntity {Id = _.Id, Rank = _.Rank}).OrderBy(_ => _.Rank).Where(_ => _.Rank >= 0).Take(5).Any(x => x.Id == _.Id)));
+        yield return () => ("Entity_constructed_distinct", data => data.Entities.Where(_ => data.Entities.Select(_ => new PagedEntity {Id = _.Id, Number = _.Number}).Distinct().Take(5).Any(x => x.Id == _.Id)));
+        yield return () => ("Entity_constructed_join", data => data.Entities.Where(_ => data.Entities.Join(data.Categories, _ => _.CategoryId, _ => _.Id, (row, category) => new PagedEntity {Id = row.Id, CategoryId = category.Id, Rank = row.Rank}).OrderBy(_ => _.Rank).Take(5).Any(x => x.Id == _.Id)));
+        yield return () => ("Unordered_entity_constructed", data => data.Entities.Where(_ => data.Entities.Select(_ => new PagedEntity {Number = _.Number}).Take(5).Any(x => x.Number == _.Number)));
         // The ordering is put beneath what the projection lost the key to
         yield return () => ("Unordered_anonymous", data => data.Entities.Where(_ => data.Entities.Select(_ => new {_.Number}).Take(5).Any(x => x.Number == _.Number)));
         yield return () => ("Unordered_anonymous_where", data => data.Entities.Where(_ => data.Entities.Select(_ => new {_.Number}).Where(_ => _.Number >= 0).Take(5).Any(x => x.Number == _.Number)));
@@ -69,7 +75,17 @@ public class SplitQueryLimitTests
         yield return () => ("LeftJoin_rows", data => data.Entities.LeftJoin(data.Categories, _ => _.CategoryId, _ => _.Id, (row, category) => new {row, category}).OrderBy(_ => _.category!.Name).Take(5).Select(_ => _.row));
         yield return () => ("GroupJoin_collection", data => data.Entities.Where(_ => data.Categories.GroupJoin(data.Entities, _ => _.Id, _ => _.CategoryId, (category, rows) => new {category, rows}).SelectMany(_ => _.rows.OrderBy(_ => _.Rank).Take(1)).Contains(_)));
         yield return () => ("Order_join_to_one", data => data.Entities.Where(_ => data.Entities.OrderBy(_ => _.Rank).Join(data.Categories, _ => _.CategoryId, _ => _.Id, (row, category) => row).Take(5).Contains(_)));
+        // A navigation of the row another limit selected
+        yield return () => ("Navigation_of_first", data => data.Entities.Where(_ => data.Entities.OrderBy(_ => _.Number).First().Children.OrderBy(_ => _.Rank).First().Owner <= _.Number));
+        yield return () => ("Navigation_of_first_of_set", data => data.Entities.Where(_ => data.Set<PagedEntity>().OrderBy(_ => _.Number).First().Children.OrderBy(_ => _.Rank).First().Owner <= _.Number));
         yield return () => ("Sql", data => data.Entities.FromSqlRaw("select * from Entities").OrderBy(_ => _.Rank).Take(5));
+        // In a lambda FromSql is a call that is given the DbSet, so the ordering goes after it
+        yield return () => ("Sql_in_predicate", data => data.Entities.Where(_ => data.Entities.FromSqlRaw("select * from Entities").Take(5).Contains(_)));
+        yield return () => ("Sql_in_predicate_first", data => data.Entities.Where(_ => data.Entities.FromSqlRaw("select * from Entities").First() == _));
+        yield return () => ("Sql_in_predicate_select", data => data.Entities.Where(_ => data.Entities.FromSqlRaw("select * from Entities").Select(_ => _.Number).Take(5).Contains(_.Number)));
+        yield return () => ("Sql_in_predicate_untracked", data => data.Entities.Where(_ => data.Entities.FromSqlRaw("select * from Entities").AsNoTracking().Take(5).Contains(_)));
+        yield return () => ("Sql_in_predicate_ordered", data => data.Entities.Where(_ => data.Entities.FromSqlRaw("select * from Entities").OrderBy(_ => _.Rank).Take(5).Contains(_)));
+        yield return () => ("Sql_interpolated_in_predicate", data => data.Entities.Where(_ => data.Entities.FromSql($"select * from Entities").Take(5).Contains(_)));
     }
 
     [Test]
@@ -86,12 +102,21 @@ public class SplitQueryLimitTests
         yield return () => ("Anonymous_part_of_key", data => data.Entities.Where(_ => data.Set<PagedComposite>().Select(_ => new {_.Group, _.Number, _.Rank}).Select(_ => new {_.Number, _.Rank}).OrderBy(_ => _.Rank).Take(5).Any(x => x.Number == _.Number)));
         yield return () => ("Anonymous_maxBy", data => data.Entities.Where(_ => data.Entities.Select(_ => new {_.Number, _.Rank}).MaxBy(_ => _.Rank)!.Number == _.Number));
         yield return () => ("Dto_no_key", data => data.Entities.Where(_ => data.Entities.Select(_ => new Dto {Number = _.Number, Rank = _.Rank}).OrderBy(_ => _.Rank).Take(5).Any(x => x.Number == _.Number)));
+        yield return () => ("Entity_constructed_no_key", data => data.Entities.Where(_ => data.Entities.Select(_ => new PagedEntity {Number = _.Number, Rank = _.Rank}).OrderBy(_ => _.Rank).Take(5).Any(x => x.Number == _.Number)));
+        yield return () => ("Entity_constructed_shadow_key", data => data.Entities.Where(_ => data.Set<PagedShadowKey>().Select(_ => new PagedShadowKey {Number = _.Number, Rank = _.Rank}).OrderBy(_ => _.Rank).Take(5).Any(x => x.Number == _.Number)));
+        yield return () => ("Entity_constructed_join_one_key", data => data.Entities.Where(_ => data.Categories.Join(data.Entities, _ => _.Id, _ => _.CategoryId, (category, row) => new PagedEntity {CategoryId = category.Id, Number = row.Number, Rank = row.Rank}).OrderBy(_ => _.Rank).Take(5).Any(x => x.Number == _.Number)));
         yield return () => ("SelectMany_one_key", data => data.Entities.Where(_ => data.Categories.SelectMany(_ => _.Entities, (category, row) => new {category.Id, row.Number}).OrderBy(_ => 1 + _.Number / 100).Take(5).Any(x => x.Number == _.Number)));
         yield return () => ("SelectMany_anonymous", data => data.Entities.Where(_ => data.Categories.SelectMany(_ => _.Entities.Select(_ => new {_.Id, _.Number})).Take(5).Any(x => x.Number == _.Number)));
         yield return () => ("Join_one_key", data => data.Entities.Where(_ => data.Categories.Join(data.Entities, _ => _.Id, _ => _.CategoryId, (category, row) => new {category.Id, category.Name, row.Number}).OrderBy(_ => _.Name).Take(5).Any(x => x.Number == _.Number)));
         yield return () => ("Group_anonymous_element", data => data.Entities.Where(_ => data.Entities.GroupBy(_ => _.CategoryId, _ => new {_.Number, _.Rank}).Select(_ => _.OrderBy(_ => _.Rank).First().Number).Contains(_.Number)));
         yield return () => ("Keyless", data => data.Entities.Where(_ => data.Set<PagedKeyless>().OrderBy(_ => _.Rank).Take(5).Any(x => x.Number == _.Number)));
         yield return () => ("Keyless_unordered", data => data.Entities.Where(_ => data.Set<PagedKeyless>().Take(5).Any(x => x.Number == _.Number)));
+        // What a method returns is not known to be a query of the database until it is called
+        yield return () => ("Query_method", data =>
+        {
+            var source = new QuerySource(data);
+            return data.Entities.Where(_ => source.Entities().OrderBy(_ => _.Rank).Take(5).Contains(_));
+        });
         // Each row that is ordered results in more than one
         yield return () => ("Order_selectMany", data => data.Entities.Where(_ => data.Categories.OrderBy(_ => _.Name).SelectMany(_ => _.Entities).Take(5).Contains(_)));
         yield return () => ("Order_selectMany_first", data => data.Entities.Where(_ => data.Categories.OrderBy(_ => _.Name).SelectMany(_ => _.Entities).First() == _));
@@ -150,6 +175,33 @@ public class SplitQueryLimitTests
         await Assert.That(await applied.CountAsync()).IsEqualTo(PagingDbContext.Count);
     }
 
+    /// <summary>
+    /// The limits of a string, whose characters are in the order they are in, whatever it was made from.
+    /// </summary>
+    public static IEnumerable<Func<(string Name, Func<PagingDbContext, IQueryable<PagedCategory>> Query)>> StringLimits()
+    {
+        yield return () => ("String_first", _ => _.Categories.Where(_ => _.Name.FirstOrDefault() == 'C'));
+        yield return () => ("String_last", _ => _.Categories.Where(_ => _.Name.LastOrDefault() == 'y'));
+        yield return () => ("String_method_first", _ => _.Categories.Where(_ => _.Name.ToLower().FirstOrDefault() == 'c'));
+        yield return () => ("String_method_last", _ => _.Categories.Where(_ => _.Name.Trim().LastOrDefault() == 'y'));
+        yield return () => ("String_substring_first", _ => _.Categories.Where(_ => _.Name.Substring(1).FirstOrDefault() == 'a'));
+        yield return () => ("String_concat_first", _ => _.Categories.Where(_ => (_.Name + "x").FirstOrDefault() == 'C'));
+        yield return () => ("String_concat_method_last", _ => _.Categories.Where(_ => string.Concat(_.Name, "x").LastOrDefault() == 'x'));
+    }
+
+    [Test]
+    [MethodDataSource(nameof(StringLimits))]
+    public async Task Positional_string((string Name, Func<PagingDbContext, IQueryable<PagedCategory>> Query) limit)
+    {
+        await using var data = NewContext();
+        var query = limit.Query(data);
+
+        var applied = Apply(data, query);
+
+        await Assert.That(applied.Expression).IsSameReferenceAs(query.Expression);
+        await Assert.That(await applied.CountAsync()).IsEqualTo(20);
+    }
+
     // Two elements of the document can tie, and there is no key to add to the ordering of them
     [Test]
     public async Task Positional_ordered()
@@ -168,6 +220,25 @@ public class SplitQueryLimitTests
     static IQueryable<int> NumbersMethod() =>
         numbers.AsQueryable();
 
+    static List<PagedEntity> entities = [new() {Number = 7}, new() {Number = 3}];
+
+    static IQueryable<PagedEntity> EntitiesMethod() =>
+        entities.AsQueryable();
+
+    class EntitySource
+    {
+        List<PagedEntity> held = entities;
+
+        public IQueryable<PagedEntity> Entities() =>
+            held.AsQueryable();
+    }
+
+    class QuerySource(PagingDbContext data)
+    {
+        public IQueryable<PagedEntity> Entities() =>
+            data.Entities;
+    }
+
     /// <summary>
     /// The limits of something that is not in the database, which is in the order it is in, whatever its
     /// values.
@@ -177,6 +248,7 @@ public class SplitQueryLimitTests
         var list = numbers;
         var queryable = numbers.AsQueryable();
         var rows = new List<PagedEntity> {new() {Number = 7}, new() {Number = 3}};
+        var source = new EntitySource();
         yield return () => ("List", data => data.Entities.Where(_ => list.First() == _.Number));
         yield return () => ("List_where", data => data.Entities.Where(_ => list.Where(_ => _ > 5).First() == _.Number));
         yield return () => ("List_asQueryable", data => data.Entities.Where(_ => list.AsQueryable().First() == _.Number));
@@ -185,7 +257,9 @@ public class SplitQueryLimitTests
         yield return () => ("Queryable_static", data => data.Entities.Where(_ => numbers.AsQueryable().First() == _.Number));
         yield return () => ("Queryable_method", data => data.Entities.Where(_ => NumbersMethod().First() == _.Number));
         yield return () => ("Rows", data => data.Entities.Where(_ => rows.First().Number == _.Number));
-    }
+        // What a method returns is not known to be a list until it is called, which is left to EF
+        yield return () => ("Rows_method", data => data.Entities.Where(_ => EntitiesMethod().First().Number == _.Number));
+        yield return () => ("Rows_instance_method", data => data.Entities.Where(_ => source.Entities().First().Number == _.Number));    }
 
     [Test]
     [MethodDataSource(nameof(MemoryLimits))]
@@ -211,9 +285,21 @@ public class SplitQueryLimitTests
     {
         await using var data = NewContext();
 
-        var applied = SplitQueryOrdering.Apply(data.Set<PagedKeyless>().OrderBy(_ => _.Rank), data.Model, () => data, limitFollows: true, callerComposes: false);
+        var applied = SplitQueryOrdering.Apply(data.Set<PagedKeyless>().OrderBy(_ => _.Rank), data.Model, () => data, limitFollows: true, callerComposes: false, loadsCollection: () => true);
 
         await Assert.That(IsSingle(applied)).IsTrue();
+    }
+
+    // A query that loads no collection has the one statement, so AsSingleQuery would do nothing to it
+    [Test]
+    public async Task Undetermined_with_no_collection()
+    {
+        await using var data = NewContext();
+        var query = data.Set<PagedKeyless>().OrderBy(_ => _.Rank).Take(5);
+
+        var applied = SplitQueryOrdering.Apply(query, data.Model, () => data, limitFollows: false, callerComposes: false, loadsCollection: () => false);
+
+        await Assert.That(applied.Expression).IsSameReferenceAs(query.Expression);
     }
 
     // The caller might not limit it, or split it, so there is nothing to change
@@ -223,7 +309,7 @@ public class SplitQueryLimitTests
         await using var data = NewContext();
         var query = data.Set<PagedKeyless>().OrderBy(_ => _.Rank);
 
-        var applied = SplitQueryOrdering.Apply(query, data.Model, () => data, limitFollows: false, callerComposes: true);
+        var applied = SplitQueryOrdering.Apply(query, data.Model, () => data, limitFollows: false, callerComposes: true, loadsCollection: () => true);
 
         await Assert.That(applied.Expression).IsSameReferenceAs(query.Expression);
     }
@@ -313,7 +399,7 @@ public class SplitQueryLimitTests
 
     static IQueryable<T> Apply<T>(PagingDbContext data, IQueryable<T> query)
         where T : class =>
-        SplitQueryOrdering.Apply(query, data.Model, () => data, limitFollows: false, callerComposes: false);
+        SplitQueryOrdering.Apply(query, data.Model, () => data, limitFollows: false, callerComposes: false, loadsCollection: () => true);
 
     static bool IsSingle(IQueryable query) =>
         query.Expression is MethodCallExpression {Method.Name: "AsSingleQuery"};

@@ -63,6 +63,7 @@ public class PagingQuery :
         AddApplyProjections();
         AddOtherEntities();
         AddSplits();
+        AddUndetermined();
         AddSingleField(
             name: "secondary",
             resolve: _ => _.DbContext.Set<PagedSecondary>());
@@ -420,6 +421,20 @@ public class PagingQuery :
                 var query = ResolveDbContext(_).Entities.Where(_ => _.Number == 7);
                 return await GraphQlService.ApplyProjection(_, query).SingleAsync();
             });
+        // The resolver made it single. That is removed when the request selects no collection, and the
+        // context then splits the collections the entity owns.
+        Field<ListGraphType<PagedEntityGraph>>("applyProjectionSingleQuery")
+            .ResolveAsync(async _ =>
+            {
+                var query = ResolveDbContext(_).Entities.AsSingleQuery().OrderBy(_ => _.Rank);
+                return await GraphQlService.ApplyProjection(_, query).Take(5).ToListAsync();
+            });
+        Field<ListGraphType<PagedOwnerGraph>>("applyProjectionSingleQueryOfOwners")
+            .ResolveAsync(async _ =>
+            {
+                var query = ResolveDbContext(_).Owners.AsSingleQuery().OrderBy(_ => _.Rank);
+                return await GraphQlService.ApplyProjection(_, query).Take(5).ToListAsync();
+            });
         Field<ListGraphType<PagedEntityGraph>>("applyProjectionToTaken")
             .ResolveAsync(async _ =>
             {
@@ -539,6 +554,27 @@ public class PagingQuery :
         AddQueryConnectionField(
             name: "singleQueryConnection",
             resolve: _ => _.DbContext.Entities.AsSingleQuery().OrderBy(_ => _.Rank));
+    }
+
+    // Limits that can not be ordered, since the ordering is random. It reads the row, since one that
+    // does not is constant as far as the checks the context is given can tell.
+    void AddUndetermined()
+    {
+        AddQueryField(
+            name: "randomTake",
+            resolve: _ => _.DbContext.Entities.OrderBy(_ => _.Number >= 0 ? Guid.NewGuid() : Guid.Empty).Take(5));
+        AddQueryField(
+            name: "unprojectableRandomTake",
+            resolve: _ => _.DbContext.Unprojectables.OrderBy(_ => _.Number >= 0 ? Guid.NewGuid() : Guid.Empty).Take(5));
+        AddQueryField(
+            name: "unprojectableRandomIncludeTake",
+            resolve: _ => _.DbContext.Unprojectables.OrderBy(_ => _.Number >= 0 ? Guid.NewGuid() : Guid.Empty).Include(_ => _.Children).Take(5));
+        AddQueryField(
+            name: "ownerRandomTake",
+            resolve: _ => _.DbContext.Owners.OrderBy(_ => _.Number >= 0 ? Guid.NewGuid() : Guid.Empty).Take(5));
+        AddQueryField(
+            name: "autoIncludedRandomTake",
+            resolve: _ => _.DbContext.AutoIncludeds.OrderBy(_ => _.Number >= 0 ? Guid.NewGuid() : Guid.Empty).Take(5));
     }
 }
 
