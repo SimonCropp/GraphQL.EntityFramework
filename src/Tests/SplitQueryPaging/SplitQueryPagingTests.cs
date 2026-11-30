@@ -110,7 +110,7 @@ public class SplitQueryPagingTests
         yield return () => new("ApplyProjection_of_take", $"applyProjectionToTaken {{ {item} }}");
         // AsSingleQuery is removed when the request selects no collection, so the context splits the
         // collections the entity owns, and the key is still added
-        yield return () => new("ApplyProjection_single_query_unselected_owned", "applyProjectionSingleQuery { number display category { name } }");
+        yield return () => new("ApplyProjection_single_query_unselected_owned", "applyProjectionSingleQueryOfOwners { number display category { name } }");
 
         // Query fields below the root
         yield return () => new("Nested_list", $"secondary {{ queryEntities(orderBy: {{rank: ascending}}, take: 5) {{ {item} }} }}");
@@ -240,7 +240,7 @@ public class SplitQueryPagingTests
         yield return () => new("ApplyProjection_EfOrderBy_first", $"defaultOrderedApplyProjectionFirst {{ {oneReference} }}", _ => _ >= 30);
         yield return () => new("ApplyProjection_single", $"applyProjectionSingle {{ {item} }}", _ => _ == 7);
         // AsSingleQuery stays when the request selects a collection, so there is the one statement
-        yield return () => new("ApplyProjection_single_query", "applyProjectionSingleQuery { number category { name } owned { owner } }");
+        yield return () => new("ApplyProjection_single_query", $"applyProjectionSingleQuery {{ {item} }}");
         yield return () => new("Group_unordered_first", $"listGroupUnorderedFirst {{ {item} }}");
         yield return () => new("Single_query", $"singleQueryConnection(first: 5) {{ items {{ {item} }} }}");
         // The first of an in memory list is its first item, so it is not ordered by its key
@@ -250,6 +250,33 @@ public class SplitQueryPagingTests
     [Test]
     [MethodDataSource(nameof(UnaffectedCases))]
     public Task Unaffected(Case @case) =>
+        AssertConsistent(@case);
+
+    /// <summary>
+    /// A limit that can not be ordered, here since its ordering is random. The query is made single
+    /// where it can load a collection. One that can not has the one statement as it is, and an
+    /// AsSingleQuery on it does nothing, which the checks the context is given throw for.
+    /// </summary>
+    public static IEnumerable<Func<Case>> UndeterminedCases()
+    {
+        // The request selects a collection
+        yield return () => new("Random_collection", $"randomTake {{ {item} }}");
+        // It selects none, and the select projection loads only what it selects
+        yield return () => new("Random_no_collection", "randomTake { number category { name } }");
+        yield return () => new("Random_owner_projected", "ownerRandomTake { number category { name } }");
+        yield return () => new("Random_auto_included_projected", "autoIncludedRandomTake { number category { name } }");
+        // The entity is loaded whole, and brings no collection with it
+        yield return () => new("Random_whole", "unprojectableRandomTake { number display }");
+        // The entity is loaded whole, and brings the collections it owns, auto includes, or was told
+        // to by the resolver
+        yield return () => new("Random_whole_owner", "ownerRandomTake { number display category { name } }");
+        yield return () => new("Random_whole_auto_included", "autoIncludedRandomTake { number display category { name } }");
+        yield return () => new("Random_whole_resolver_include", "unprojectableRandomIncludeTake { number display category { name } }");
+        yield return () => new("Random_resolver_include_projected", "unprojectableRandomIncludeTake { number category { name } }");    }
+
+    [Test]
+    [MethodDataSource(nameof(UndeterminedCases))]
+    public Task Undetermined(Case @case) =>
         AssertConsistent(@case);
 
     /// <summary>
@@ -296,7 +323,7 @@ public class SplitQueryPagingTests
     {
         await using var data = NewContext(null, QuerySplittingBehavior.SplitQuery);
         var query = ordered.Query(data);
-        var applied = SplitQueryOrdering.Apply(query, data.Model, () => data, limitFollows: false, callerComposes: false);
+        var applied = SplitQueryOrdering.Apply(query, data.Model, () => data, limitFollows: false, callerComposes: false, loadsCollection: () => true);
 
         var expected = await query.Select(_ => _.Number).ToListAsync();
         var actual = await applied.Select(_ => _.Number).ToListAsync();
@@ -326,7 +353,7 @@ public class SplitQueryPagingTests
         static string Apply(CustomDbContext data)
         {
             var query = data.DefaultOrdereds.Where(_ => data.DefaultOrdereds.Take(5).Contains(_));
-            return SplitQueryOrdering.Apply(query, data.Model, () => data, false, false).ToQueryString();
+            return SplitQueryOrdering.Apply(query, data.Model, () => data, false, false, () => true).ToQueryString();
         }
     }
 
@@ -438,7 +465,8 @@ public class SplitQueryPagingTests
             sqlInstance.Model,
             (_, _) => throw new("Should not be resolved"));
         await using var data = NewContext(new(), QuerySplittingBehavior.SingleQuery);
-        var query = data.Entities.AsSplitQuery().Where(_ => _.Number == 7);
+        // With a collection, since the checks the context is given reject splitting a query that loads none
+        var query = data.Entities.AsSplitQuery().Include(_ => _.Children).Where(_ => _.Number == 7);
 
         var entity = await service.ApplyProjection(new ResolveFieldContext(), query).SingleAsync();
 
@@ -603,11 +631,13 @@ public class SplitQueryPagingTests
             builder.AddInterceptors(scrambler);
         }
 
-        // The fix must not add an ordering that does nothing, such as beneath a Single
+        // The fix must not add an ordering that does nothing, such as beneath a Single, or an
+        // AsSingleQuery that does nothing, which is one on a query that loads no collection
         builder.ThrowOnAntiPatterns(_ =>
         {
             _.ThrowOnDiscardedOrderBy = true;
             _.ThrowOnConstantOrdering = true;
+            _.ThrowOnIgnoredQuerySplitting = true;
         });
         return new(builder.Options);
     }

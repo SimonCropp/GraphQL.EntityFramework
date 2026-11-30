@@ -285,9 +285,21 @@ public class SplitQueryLimitTests
     {
         await using var data = NewContext();
 
-        var applied = SplitQueryOrdering.Apply(data.Set<PagedKeyless>().OrderBy(_ => _.Rank), data.Model, () => data, limitFollows: true, callerComposes: false);
+        var applied = SplitQueryOrdering.Apply(data.Set<PagedKeyless>().OrderBy(_ => _.Rank), data.Model, () => data, limitFollows: true, callerComposes: false, loadsCollection: () => true);
 
         await Assert.That(IsSingle(applied)).IsTrue();
+    }
+
+    // A query that loads no collection has the one statement, so AsSingleQuery would do nothing to it
+    [Test]
+    public async Task Undetermined_with_no_collection()
+    {
+        await using var data = NewContext();
+        var query = data.Set<PagedKeyless>().OrderBy(_ => _.Rank).Take(5);
+
+        var applied = SplitQueryOrdering.Apply(query, data.Model, () => data, limitFollows: false, callerComposes: false, loadsCollection: () => false);
+
+        await Assert.That(applied.Expression).IsSameReferenceAs(query.Expression);
     }
 
     // The caller might not limit it, or split it, so there is nothing to change
@@ -297,7 +309,7 @@ public class SplitQueryLimitTests
         await using var data = NewContext();
         var query = data.Set<PagedKeyless>().OrderBy(_ => _.Rank);
 
-        var applied = SplitQueryOrdering.Apply(query, data.Model, () => data, limitFollows: false, callerComposes: true);
+        var applied = SplitQueryOrdering.Apply(query, data.Model, () => data, limitFollows: false, callerComposes: true, loadsCollection: () => true);
 
         await Assert.That(applied.Expression).IsSameReferenceAs(query.Expression);
     }
@@ -387,7 +399,7 @@ public class SplitQueryLimitTests
 
     static IQueryable<T> Apply<T>(PagingDbContext data, IQueryable<T> query)
         where T : class =>
-        SplitQueryOrdering.Apply(query, data.Model, () => data, limitFollows: false, callerComposes: false);
+        SplitQueryOrdering.Apply(query, data.Model, () => data, limitFollows: false, callerComposes: false, loadsCollection: () => true);
 
     static bool IsSingle(IQueryable query) =>
         query.Expression is MethodCallExpression {Method.Name: "AsSingleQuery"};

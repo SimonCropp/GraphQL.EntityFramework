@@ -34,12 +34,17 @@ static class SplitQueryOrdering
     /// Whether what is done with the query after this is up to a caller that is not known, and so
     /// whether it is split or limited is not.
     /// </param>
+    /// <param name="loadsCollection">
+    /// Whether the query can load a collection once it is complete. One that loads none has the one
+    /// statement however it is executed. Only called when a limit could not be ordered.
+    /// </param>
     public static IQueryable<TItem> Apply<TItem>(
         IQueryable<TItem> query,
         IModel model,
         Func<DbContext?> data,
         bool limitFollows,
-        bool callerComposes)
+        bool callerComposes,
+        Func<bool> loadsCollection)
         where TItem : class
     {
         // Not a query of EF, such as a list a resolver returned as a queryable
@@ -65,9 +70,11 @@ static class SplitQueryOrdering
         //       https://github.com/dotnet/efcore/commit/69af7468a80d592c78bed3af0130148ccdee9c9a
         expression = PagedOrdering.Apply(expression, ordering, limitFollows, callerComposes);
 
-        // With only the one statement, there is no other for it to disagree with
-        if (ordering.IsUndetermined ||
-            NondeterminismFinder.Find(expression))
+        // With only the one statement, there is no other for it to disagree with. A query that loads
+        // no collection has only the one as it is, and AsSingleQuery would do nothing to it.
+        if ((ordering.IsUndetermined ||
+             NondeterminismFinder.Find(expression)) &&
+            loadsCollection())
         {
             expression = Expression.Call(null, asSingleQueryMethod.MakeGenericMethod(typeof(TItem)), expression);
         }

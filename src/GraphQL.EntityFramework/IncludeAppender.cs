@@ -41,13 +41,20 @@
         where TDbContext : DbContext
         where TItem : class
     {
+        var type = typeof(TItem);
         if (context.SubFields is null)
         {
-            query = SplitQueryOrdering.Apply(query, model, data, limitFollows, callerComposes);
+            var whole = query.Expression;
+            query = SplitQueryOrdering.Apply(
+                query,
+                model,
+                data,
+                limitFollows,
+                callerComposes,
+                () => WholeCanLoadCollection(whole, type, callerComposes));
             return ApplyTracking(query, disableTracking);
         }
 
-        var type = typeof(TItem);
         navigations.TryGetValue(type, out var navigationProperties);
         keyNames.TryGetValue(type, out var keys);
         foreignKeys.TryGetValue(type, out var fks);
@@ -76,12 +83,24 @@
         // brings with it the collections it owns, auto includes, or was told to by the resolver.
         // A query the resolver made single is no different once that was removed above, since the
         // context can then split it.
-        query = SplitQueryOrdering.Apply(query, model, data, limitFollows, callerComposes);
+        IQueryable<TItem> Order(bool isWhole)
+        {
+            var composed = query.Expression;
+            return SplitQueryOrdering.Apply(
+                query,
+                model,
+                data,
+                limitFollows,
+                callerComposes,
+                () => CanLoadCollection(projection, composed, type, isWhole, callerComposes));
+        }
 
         if (!SelectExpressionBuilder.TryBuild<TItem>(projection, keyNames, derivedTypes, out var expression, out var includePaths, out var argumentFields, backingFields, orderNavigationsByKey))
         {
-            return ApplyTracking(AddIncludesFromProjection(query, projection), disableTracking);
+            return ApplyTracking(AddIncludesFromProjection(Order(isWhole: true), projection), disableTracking);
         }
+
+        query = Order(isWhole: false);
 
         foreach (var includePath in includePaths)
         {
@@ -96,6 +115,85 @@
     static IQueryable<TItem> ApplyTracking<TItem>(IQueryable<TItem> query, bool disableTracking)
         where TItem : class =>
         disableTracking ? query.AsNoTracking() : query;
+
+    LoadedCollections collections = new(model);
+
+    /// <summary>
+    /// Whether the query can load a collection once it is complete: one the request selects, one
+    /// the query the resolver composed has in it, or one that an entity that is loaded whole brings
+    /// with it. A query that can not has the one statement however it is executed, so a limit in it
+    /// that could not be ordered needs nothing done about it.
+    /// </summary>
+    /// <param name="isWhole">
+    /// Whether the entity is loaded whole, through includes, rather than by a select projection.
+    /// </param>
+    bool CanLoadCollection(FieldProjectionInfo projection, Expression query, Type type, bool isWhole, bool callerComposes)
+    {
+        if (LoadsCollection(projection) ||
+            BringsCollection(projection))
+        {
+            return true;
+        }
+
+        if (isWhole)
+        {
+            return WholeCanLoadCollection(query, type, callerComposes);
+        }
+
+        return collections.AnyIn(query);
+    }
+
+    /// <summary>
+    /// Whether a query of an entity that is loaded whole can load a collection. What a caller that
+    /// composes does with it is not known, such as include a collection of it.
+    /// </summary>
+    bool WholeCanLoadCollection(Expression query, Type type, bool callerComposes) =>
+        callerComposes ||
+        collections.AnyBroughtBy(type) ||
+        collections.AnyIn(query);
+
+    /// <summary>
+    /// Whether a navigation the request selects is to an entity that brings a collection with it
+    /// when it is loaded whole. Whether it will be, or will be projected, is not known here, so it
+    /// is taken to be loaded whole.
+    /// </summary>
+    bool BringsCollection(FieldProjectionInfo projection)
+    {
+        if (projection.Navigations is not null &&
+            BringsCollection(projection.Navigations))
+        {
+            return true;
+        }
+
+        if (projection.DerivedNavigations is null)
+        {
+            return false;
+        }
+
+        foreach (var navigations in projection.DerivedNavigations.Values)
+        {
+            if (BringsCollection(navigations))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    bool BringsCollection(Dictionary<string, NavigationProjectionInfo> navigations)
+    {
+        foreach (var navigation in navigations.Values)
+        {
+            if (collections.AnyBroughtBy(navigation.EntityType) ||
+                BringsCollection(navigation.Projection))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     /// <summary>
     /// Whether the projection loads a collection at any depth, the only case where query splitting
