@@ -142,6 +142,17 @@ The resolver can not know in advance which collections a request will select, so
 It defaults to false.
 
 
+##### Ordering of split queries
+
+Each statement of a split query selects the parents again. When a page of them is ordered by something that ties, such as a title, the database can break the ties differently in each statement, and so select different parents. From EF 11 that throws `The results of a split query could not be correlated because the data was modified concurrently while the query was executing`, even though nothing was modified, and retrying does not help. Before EF 11 the collections came back empty.
+
+So, for a query that is split, by this option, by `AsSplitQuery`, or by `UseQuerySplittingBehavior`, the key is added to the end of the ordering of every row limit: the `skip` and `take` arguments, the page of a connection, and any `Skip`, `Take`, or `First` a resolver composed, including those in a predicate or a subquery. A query that is not split is left as it is.
+
+ * Part of this is a bug in EF, [dotnet/efcore#39206](https://github.com/dotnet/efcore/issues/39206), that is [fixed](https://github.com/dotnet/efcore/pull/39687) for EF 12.
+ * A resolver that calls `ApplyProjection`, and then limits the query it returns, has to order the query first. Whether a query with no ordering will be limited is not known at that point.
+ * A query a resolver runs for itself is not changed, nor is one ordered by a type that has no key to add, such as a keyless entity.
+
+
 #### OrderNavigationsByKey
 
 A navigation list or connection field loaded through a projection, with no `orderBy` argument, is ordered by its key so its items come back in a deterministic order.

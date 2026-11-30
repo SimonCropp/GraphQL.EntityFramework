@@ -1,0 +1,81 @@
+﻿{
+  target: {
+    exception: {
+      $type: Exception,
+      Type: Exception,
+      Message:
+Failed to execute query for field `splitParentEntitiesConnection`
+ItemGraphType: GraphQL.Types.NonNullGraphType`1[[GraphQL.Types.GraphQLClrOutputTypeReference`1[[ParentEntity, GraphQL.EntityFramework.Tests, Version={Scrubbed}, Culture=neutral, PublicKeyToken=ef9e5a364f5893c5]], GraphQL, Version={Scrubbed}, Culture=neutral, PublicKeyToken=e6238258560628ee]]
+TSource: ParentGraphType
+TReturn: ParentEntity
+KeyNames: Id
+Query: (omitted, pass includeSqlInExceptions when registering to include the generated sql),
+      InnerException: {
+        $type: DbQueryConcurrencyException,
+        Type: DbQueryConcurrencyException,
+        Message: The results of a split query could not be correlated because the data was modified concurrently while the query was executing. Re-execute the query, or execute it within a serializable or snapshot transaction to prevent concurrent modifications.
+      }
+    },
+    retried: {
+      splitParentEntitiesConnection: {
+        items: [
+          {
+            property: Parent1,
+            children: [
+              {
+                property: Child1
+              }
+            ]
+          },
+          {
+            property: Parent2,
+            children: [
+              {
+                property: Child2
+              }
+            ]
+          }
+        ]
+      }
+    }
+  },
+  sql: [
+    {
+      Text:
+select   p.Id,
+         p.Property
+from     ParentEntities as p
+order by p.Property,
+         p.Id
+offset @p rows fetch next @p1 rows only,
+      Parameters: {
+        @p: 0,
+        @p1: 11
+      }
+    },
+    Concurrent insert,
+    {
+      Text:
+select   c1.Id,
+         c1.ParentId,
+         c1.Property,
+         p0.Id
+from     (select   p.Id,
+                   p.Property
+          from     ParentEntities as p
+          order by p.Property,
+                   p.Id
+          offset @p rows fetch next @p1 rows only) as p0
+         inner join
+         ChildEntities as c1
+         on p0.Id = c1.ParentId
+order by p0.Property,
+         p0.Id,
+         c1.Id,
+      Parameters: {
+        @p: 0,
+        @p1: 11
+      }
+    }
+  ]
+}

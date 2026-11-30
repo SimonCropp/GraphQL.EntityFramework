@@ -1,4 +1,5 @@
 ﻿class IncludeAppender(
+    IModel model,
     IReadOnlyDictionary<Type, IReadOnlyDictionary<string, Navigation>> navigations,
     IReadOnlyDictionary<Type, List<string>> keyNames,
     IReadOnlyDictionary<Type, IReadOnlySet<string>> foreignKeys,
@@ -15,16 +16,30 @@
     /// <paramref name="disableTracking"/> applies AsNoTracking only when no select is added, since
     /// a select creates new instances that EF does not track, so AsNoTracking would do nothing.
     /// </summary>
+    /// <param name="limitFollows">
+    /// Whether the caller limits the rows of the query this returns, such as to a page.
+    /// TODO: Remove with <see cref="PagedOrdering"/>, when the minimum EF version has the fix.
+    ///  * https://github.com/dotnet/efcore/issues/39206
+    ///  * https://github.com/dotnet/efcore/pull/39687
+    ///  * https://github.com/dotnet/efcore/commit/69af7468a80d592c78bed3af0130148ccdee9c9a
+    /// </param>
+    /// <param name="callerComposes">
+    /// Whether what is done with the query this returns is not known, so it can be split or limited.
+    /// </param>
     public IQueryable<TItem> ApplyProjection<TDbContext, TItem>(
         IResolveFieldContext context,
         Filters<TDbContext>? filters,
         IQueryable<TItem> query,
-        bool disableTracking = false)
+        Func<TDbContext> data,
+        bool disableTracking = false,
+        bool limitFollows = false,
+        bool callerComposes = false)
         where TDbContext : DbContext
         where TItem : class
     {
         if (context.SubFields is null)
         {
+            query = SplitQueryOrdering.Apply(query, model, data, limitFollows, callerComposes);
             return ApplyTracking(query, disableTracking);
         }
 
@@ -52,6 +67,10 @@
         {
             query = query.AsSplitQuery();
         }
+
+        // Whether or not the request selects a collection, since an entity that is loaded whole
+        // brings with it the collections it owns, auto includes, or was told to by the resolver
+        query = SplitQueryOrdering.Apply(query, model, data, limitFollows, callerComposes);
 
         if (!SelectExpressionBuilder.TryBuild<TItem>(projection, keyNames, derivedTypes, out var expression, out var includePaths, out var argumentFields, backingFields, orderNavigationsByKey))
         {

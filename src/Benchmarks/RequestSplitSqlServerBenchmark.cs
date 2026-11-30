@@ -56,11 +56,12 @@ public class RequestSplitSqlServerBenchmark
         var captured = CapturingQuery.Captured!;
         var model = sqlInstance.Model;
         var includeAppender = new IncludeAppender(
+            model,
             NavigationReader.GetNavigationProperties(model),
             model.GetKeyNames(),
             ForeignKeyExtractor.GetForeignKeyProperties(model),
             new Dictionary<Type, IReadOnlyList<Type>>());
-        projected = includeAppender.ApplyProjection<BenchmarkDbContext, ParentEntity>(captured, null, context.Parents.AsNoTracking());
+        projected = includeAppender.ApplyProjection(captured, null, context.Parents.AsNoTracking(), () => context);
     }
 
     [Benchmark(Baseline = true)]

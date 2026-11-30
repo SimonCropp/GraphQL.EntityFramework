@@ -81,7 +81,18 @@ partial class EfGraphQLService<TDbContext>
 
                 query = query.ApplyGraphQlArguments(context, names, true, omitQueryArguments);
 
-                query = includeAppender.ApplyProjection(context, fieldContext.Filters, query, disableTracking);
+                query = includeAppender.ApplyProjection(
+                    context,
+                    fieldContext.Filters,
+                    query,
+                    () => fieldContext.DbContext,
+                    disableTracking,
+                    // The page
+                    // TODO: Remove limitFollows with PagedOrdering, when the minimum EF version has the fix.
+                    //       https://github.com/dotnet/efcore/issues/39206
+                    //       https://github.com/dotnet/efcore/pull/39687
+                    //       https://github.com/dotnet/efcore/commit/69af7468a80d592c78bed3af0130148ccdee9c9a
+                    limitFollows: true);
 
                 try
                 {
