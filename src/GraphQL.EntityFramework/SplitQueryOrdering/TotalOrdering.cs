@@ -135,16 +135,20 @@ class TotalOrdering(IModel model, Func<DbContext> data)
             return Origin.Memory;
         }
 
-        // Could result in either
-        if (expression is MethodCallExpression call &&
-            !IsOfRow(call))
+        var isOfRow = IsOfRow(expression);
+
+        // Could result in either. What a method returns, and any other query that is not a root, can be
+        // a query of the database or a list, and which is not known until EF evaluates it.
+        if (!isOfRow &&
+            (expression is MethodCallExpression ||
+             typeof(IQueryable).IsAssignableFrom(expression.Type)))
         {
             return Origin.Unknown;
         }
 
         var element = QueryChain.GetElementType(expression.Type);
         if (element is null ||
-            !IsOfRow(expression))
+            !isOfRow)
         {
             return Origin.Memory;
         }
@@ -178,12 +182,19 @@ class TotalOrdering(IModel model, Func<DbContext> data)
     }
 
     /// <summary>
-    /// Whether an expression is of a row of the query, or of a group of them.
+    /// Whether an expression is of a row of the query, or of a group of them, or of a row that a limit
+    /// selected from a query of the database.
     /// </summary>
     static bool IsOfRow(Expression expression)
     {
         while (true)
         {
+            // Before a member is read through, since a DbSet that was captured is a member
+            if (IsRoot(expression))
+            {
+                return true;
+            }
+
             switch (expression)
             {
                 case MemberExpression { Expression: { } instance }:
@@ -199,7 +210,7 @@ class TotalOrdering(IModel model, Func<DbContext> data)
                 case ParameterExpression:
                     return true;
                 default:
-                    return typeof(IQueryable).IsAssignableFrom(expression.Type);
+                    return false;
             }
         }
     }

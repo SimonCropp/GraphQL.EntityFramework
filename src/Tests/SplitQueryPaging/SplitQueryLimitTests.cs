@@ -75,6 +75,9 @@ public class SplitQueryLimitTests
         yield return () => ("LeftJoin_rows", data => data.Entities.LeftJoin(data.Categories, _ => _.CategoryId, _ => _.Id, (row, category) => new {row, category}).OrderBy(_ => _.category!.Name).Take(5).Select(_ => _.row));
         yield return () => ("GroupJoin_collection", data => data.Entities.Where(_ => data.Categories.GroupJoin(data.Entities, _ => _.Id, _ => _.CategoryId, (category, rows) => new {category, rows}).SelectMany(_ => _.rows.OrderBy(_ => _.Rank).Take(1)).Contains(_)));
         yield return () => ("Order_join_to_one", data => data.Entities.Where(_ => data.Entities.OrderBy(_ => _.Rank).Join(data.Categories, _ => _.CategoryId, _ => _.Id, (row, category) => row).Take(5).Contains(_)));
+        // A navigation of the row another limit selected
+        yield return () => ("Navigation_of_first", data => data.Entities.Where(_ => data.Entities.OrderBy(_ => _.Number).First().Children.OrderBy(_ => _.Rank).First().Owner <= _.Number));
+        yield return () => ("Navigation_of_first_of_set", data => data.Entities.Where(_ => data.Set<PagedEntity>().OrderBy(_ => _.Number).First().Children.OrderBy(_ => _.Rank).First().Owner <= _.Number));
         yield return () => ("Sql", data => data.Entities.FromSqlRaw("select * from Entities").OrderBy(_ => _.Rank).Take(5));
         // In a lambda FromSql is a call that is given the DbSet, so the ordering goes after it
         yield return () => ("Sql_in_predicate", data => data.Entities.Where(_ => data.Entities.FromSqlRaw("select * from Entities").Take(5).Contains(_)));
@@ -108,6 +111,12 @@ public class SplitQueryLimitTests
         yield return () => ("Group_anonymous_element", data => data.Entities.Where(_ => data.Entities.GroupBy(_ => _.CategoryId, _ => new {_.Number, _.Rank}).Select(_ => _.OrderBy(_ => _.Rank).First().Number).Contains(_.Number)));
         yield return () => ("Keyless", data => data.Entities.Where(_ => data.Set<PagedKeyless>().OrderBy(_ => _.Rank).Take(5).Any(x => x.Number == _.Number)));
         yield return () => ("Keyless_unordered", data => data.Entities.Where(_ => data.Set<PagedKeyless>().Take(5).Any(x => x.Number == _.Number)));
+        // What a method returns is not known to be a query of the database until it is called
+        yield return () => ("Query_method", data =>
+        {
+            var source = new QuerySource(data);
+            return data.Entities.Where(_ => source.Entities().OrderBy(_ => _.Rank).Take(5).Contains(_));
+        });
         // Each row that is ordered results in more than one
         yield return () => ("Order_selectMany", data => data.Entities.Where(_ => data.Categories.OrderBy(_ => _.Name).SelectMany(_ => _.Entities).Take(5).Contains(_)));
         yield return () => ("Order_selectMany_first", data => data.Entities.Where(_ => data.Categories.OrderBy(_ => _.Name).SelectMany(_ => _.Entities).First() == _));
@@ -184,6 +193,25 @@ public class SplitQueryLimitTests
     static IQueryable<int> NumbersMethod() =>
         numbers.AsQueryable();
 
+    static List<PagedEntity> entities = [new() {Number = 7}, new() {Number = 3}];
+
+    static IQueryable<PagedEntity> EntitiesMethod() =>
+        entities.AsQueryable();
+
+    class EntitySource
+    {
+        List<PagedEntity> held = entities;
+
+        public IQueryable<PagedEntity> Entities() =>
+            held.AsQueryable();
+    }
+
+    class QuerySource(PagingDbContext data)
+    {
+        public IQueryable<PagedEntity> Entities() =>
+            data.Entities;
+    }
+
     /// <summary>
     /// The limits of something that is not in the database, which is in the order it is in, whatever its
     /// values.
@@ -193,6 +221,7 @@ public class SplitQueryLimitTests
         var list = numbers;
         var queryable = numbers.AsQueryable();
         var rows = new List<PagedEntity> {new() {Number = 7}, new() {Number = 3}};
+        var source = new EntitySource();
         yield return () => ("List", data => data.Entities.Where(_ => list.First() == _.Number));
         yield return () => ("List_where", data => data.Entities.Where(_ => list.Where(_ => _ > 5).First() == _.Number));
         yield return () => ("List_asQueryable", data => data.Entities.Where(_ => list.AsQueryable().First() == _.Number));
@@ -201,7 +230,9 @@ public class SplitQueryLimitTests
         yield return () => ("Queryable_static", data => data.Entities.Where(_ => numbers.AsQueryable().First() == _.Number));
         yield return () => ("Queryable_method", data => data.Entities.Where(_ => NumbersMethod().First() == _.Number));
         yield return () => ("Rows", data => data.Entities.Where(_ => rows.First().Number == _.Number));
-    }
+        // What a method returns is not known to be a list until it is called, which is left to EF
+        yield return () => ("Rows_method", data => data.Entities.Where(_ => EntitiesMethod().First().Number == _.Number));
+        yield return () => ("Rows_instance_method", data => data.Entities.Where(_ => source.Entities().First().Number == _.Number));    }
 
     [Test]
     [MethodDataSource(nameof(MemoryLimits))]
