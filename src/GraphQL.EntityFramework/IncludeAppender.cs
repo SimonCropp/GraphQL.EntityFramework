@@ -69,7 +69,9 @@
         }
 
         // Whether or not the request selects a collection, since an entity that is loaded whole
-        // brings with it the collections it owns, auto includes, or was told to by the resolver
+        // brings with it the collections it owns, auto includes, or was told to by the resolver.
+        // A query the resolver made single is no different once that was removed above, since the
+        // context can then split it.
         query = SplitQueryOrdering.Apply(query, model, data, limitFollows, callerComposes);
 
         if (!SelectExpressionBuilder.TryBuild<TItem>(projection, keyNames, derivedTypes, out var expression, out var includePaths, out var argumentFields, backingFields, orderNavigationsByKey))

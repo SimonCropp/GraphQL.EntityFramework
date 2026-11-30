@@ -420,6 +420,14 @@ public class PagingQuery :
                 var query = ResolveDbContext(_).Entities.Where(_ => _.Number == 7);
                 return await GraphQlService.ApplyProjection(_, query).SingleAsync();
             });
+        // The resolver made it single. That is removed when the request selects no collection, and the
+        // context then splits the collections the entity owns.
+        Field<ListGraphType<PagedOwnerGraph>>("applyProjectionSingleQuery")
+            .ResolveAsync(async _ =>
+            {
+                var query = ResolveDbContext(_).Owners.AsSingleQuery().OrderBy(_ => _.Rank);
+                return await GraphQlService.ApplyProjection(_, query).Take(5).ToListAsync();
+            });
         Field<ListGraphType<PagedEntityGraph>>("applyProjectionToTaken")
             .ResolveAsync(async _ =>
             {

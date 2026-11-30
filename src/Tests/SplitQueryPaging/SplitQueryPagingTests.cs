@@ -108,6 +108,9 @@ public class SplitQueryPagingTests
         yield return () => new("ApplyProjection_take", $"applyProjectionTake {{ {item} }}");
         yield return () => new("ApplyProjection_skip_take", $"applyProjectionSkipTake {{ {item} }}");
         yield return () => new("ApplyProjection_of_take", $"applyProjectionToTaken {{ {item} }}");
+        // AsSingleQuery is removed when the request selects no collection, so the context splits the
+        // collections the entity owns, and the key is still added
+        yield return () => new("ApplyProjection_single_query_unselected_owned", "applyProjectionSingleQuery { number display category { name } }");
 
         // Query fields below the root
         yield return () => new("Nested_list", $"secondary {{ queryEntities(orderBy: {{rank: ascending}}, take: 5) {{ {item} }} }}");
@@ -236,6 +239,8 @@ public class SplitQueryPagingTests
         yield return () => new("ApplyProjection_unordered_first", $"applyProjectionUnorderedFirst {{ {item} }}");
         yield return () => new("ApplyProjection_EfOrderBy_first", $"defaultOrderedApplyProjectionFirst {{ {oneReference} }}", _ => _ >= 30);
         yield return () => new("ApplyProjection_single", $"applyProjectionSingle {{ {item} }}", _ => _ == 7);
+        // AsSingleQuery stays when the request selects a collection, so there is the one statement
+        yield return () => new("ApplyProjection_single_query", "applyProjectionSingleQuery { number category { name } owned { owner } }");
         yield return () => new("Group_unordered_first", $"listGroupUnorderedFirst {{ {item} }}");
         yield return () => new("Single_query", $"singleQueryConnection(first: 5) {{ items {{ {item} }} }}");
         // The first of an in memory list is its first item, so it is not ordered by its key
