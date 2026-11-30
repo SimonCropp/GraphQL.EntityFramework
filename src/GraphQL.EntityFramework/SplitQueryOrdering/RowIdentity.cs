@@ -27,6 +27,12 @@ class RowIdentity(IModel model)
         var type = row.Type;
         if (IsEntity(type))
         {
+            // One that a lambda constructed has only what the lambda gave it, which might not be the key
+            if (IsConstructed(source))
+            {
+                return GetProjected(source, row);
+            }
+
             return GetKey(row);
         }
 
@@ -254,6 +260,14 @@ class RowIdentity(IModel model)
 
         return false;
     }
+
+    /// <summary>
+    /// Whether the rows of a query were constructed by a lambda, such as with new Entity { ... }, rather
+    /// than read from the database.
+    /// </summary>
+    static bool IsConstructed(Expression source) =>
+        TryGetProjection(source, out var projection, out _, out _) &&
+        projection.Body is NewExpression or MemberInitExpression;
 
     static List<(MemberInfo Member, Expression Value)>? GetMembers(Expression body)
     {
