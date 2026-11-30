@@ -375,9 +375,18 @@ class TotalOrdering(IModel model, Func<DbContext> data)
             return call.Method.Name is "Select" or "Reverse";
         }
 
-        // Include, AsNoTracking, TagWith, and so on, which leave the rows as they are
-        return call.Method.DeclaringType == typeof(EntityFrameworkQueryableExtensions) ||
-               call.Method.DeclaringType == typeof(RelationalQueryableExtensions);
+        // Include, AsNoTracking, TagWith, and so on, which leave the rows as they are. Not FromSql, which
+        // is given the DbSet the rows are of rather than a query of them, so nothing can go beneath it.
+        return (call.Method.DeclaringType == typeof(EntityFrameworkQueryableExtensions) ||
+                call.Method.DeclaringType == typeof(RelationalQueryableExtensions)) &&
+               !IsOfDbSet(call);
+    }
+
+    static bool IsOfDbSet(MethodCallExpression call)
+    {
+        var type = call.Method.GetParameters()[0].ParameterType;
+        return type.IsGenericType &&
+               type.GetGenericTypeDefinition() == typeof(DbSet<>);
     }
 
     static MethodCallExpression Order(Expression source, string name, LambdaExpression selector)

@@ -70,6 +70,13 @@ public class SplitQueryLimitTests
         yield return () => ("GroupJoin_collection", data => data.Entities.Where(_ => data.Categories.GroupJoin(data.Entities, _ => _.Id, _ => _.CategoryId, (category, rows) => new {category, rows}).SelectMany(_ => _.rows.OrderBy(_ => _.Rank).Take(1)).Contains(_)));
         yield return () => ("Order_join_to_one", data => data.Entities.Where(_ => data.Entities.OrderBy(_ => _.Rank).Join(data.Categories, _ => _.CategoryId, _ => _.Id, (row, category) => row).Take(5).Contains(_)));
         yield return () => ("Sql", data => data.Entities.FromSqlRaw("select * from Entities").OrderBy(_ => _.Rank).Take(5));
+        // In a lambda FromSql is a call that is given the DbSet, so the ordering goes after it
+        yield return () => ("Sql_in_predicate", data => data.Entities.Where(_ => data.Entities.FromSqlRaw("select * from Entities").Take(5).Contains(_)));
+        yield return () => ("Sql_in_predicate_first", data => data.Entities.Where(_ => data.Entities.FromSqlRaw("select * from Entities").First() == _));
+        yield return () => ("Sql_in_predicate_select", data => data.Entities.Where(_ => data.Entities.FromSqlRaw("select * from Entities").Select(_ => _.Number).Take(5).Contains(_.Number)));
+        yield return () => ("Sql_in_predicate_untracked", data => data.Entities.Where(_ => data.Entities.FromSqlRaw("select * from Entities").AsNoTracking().Take(5).Contains(_)));
+        yield return () => ("Sql_in_predicate_ordered", data => data.Entities.Where(_ => data.Entities.FromSqlRaw("select * from Entities").OrderBy(_ => _.Rank).Take(5).Contains(_)));
+        yield return () => ("Sql_interpolated_in_predicate", data => data.Entities.Where(_ => data.Entities.FromSql($"select * from Entities").Take(5).Contains(_)));
     }
 
     [Test]
