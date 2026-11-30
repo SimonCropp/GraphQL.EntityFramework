@@ -27,7 +27,7 @@
     <PackageVersion Include="ProjectDefaults" Version="1.0.191" />
     <PackageVersion Include="Sbom" Version="1.0.0" />
     <PackageVersion Include="System.Text.Encodings.Web" Version="11.0.0" />
-    <PackageVersion Include="Verify.EntityFramework" Version="17.0.0" />
+    <PackageVersion Include="Verify.EntityFramework" Version="17.0.1" />
     <PackageVersion Include="Verify.GraphQL" Version="0.1.1" />
     <PackageVersion Include="Verify.SqlServer" Version="12.6.0" />
     <PackageVersion Include="TUnit" Version="1.90.0" />
