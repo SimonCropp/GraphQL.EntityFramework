@@ -136,9 +136,25 @@ public partial class EfGraphQLService<TDbContext> :
             context,
             ResolveFilters(context),
             query,
-            () => ResolveDbContext(context),
+            () => TryResolveDbContext(context),
             disableTracking,
             callerComposes: true);
+
+    /// <summary>
+    /// A resolver can apply the projection in a field context it built, that a DbContext can not be
+    /// resolved from. It has the query, so it has no other need of one.
+    /// </summary>
+    TDbContext? TryResolveDbContext(IResolveFieldContext context)
+    {
+        try
+        {
+            return ResolveDbContext(context);
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
 
     /// <summary>
     /// The generated sql carries table and column names and, depending on the provider, the parameter

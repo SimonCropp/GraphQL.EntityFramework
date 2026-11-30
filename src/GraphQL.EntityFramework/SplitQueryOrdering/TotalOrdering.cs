@@ -1,7 +1,7 @@
 /// <summary>
 /// Adds the key to the end of the ordering of a query, so that no two rows tie.
 /// </summary>
-class TotalOrdering(IModel model, Func<DbContext> data)
+class TotalOrdering(IModel model, Func<DbContext?> data)
 {
     static FrozenDictionary<(Type Type, string Name), MethodInfo> orderMethods =
         new[] {typeof(Queryable), typeof(Enumerable)}
@@ -119,9 +119,16 @@ class TotalOrdering(IModel model, Func<DbContext> data)
 
     Origin GetOrigin(Expression expression)
     {
-        while (QueryChain.TryGetOperator(expression, out _, out var source))
+        while (expression.Type != typeof(string) &&
+               QueryChain.TryGetOperator(expression, out _, out var source))
         {
             expression = source;
+        }
+
+        // The characters of a string are in the order they are in, whatever the string was made from
+        if (expression.Type == typeof(string))
+        {
+            return Origin.Position;
         }
 
         if (IsRoot(expression))
@@ -135,16 +142,20 @@ class TotalOrdering(IModel model, Func<DbContext> data)
             return Origin.Memory;
         }
 
-        // Could result in either
-        if (expression is MethodCallExpression call &&
-            !IsOfRow(call))
+        var isOfRow = IsOfRow(expression);
+
+        // Could result in either. What a method returns, and any other query that is not a root, can be
+        // a query of the database or a list, and which is not known until EF evaluates it.
+        if (!isOfRow &&
+            (expression is MethodCallExpression ||
+             typeof(IQueryable).IsAssignableFrom(expression.Type)))
         {
             return Origin.Unknown;
         }
 
         var element = QueryChain.GetElementType(expression.Type);
         if (element is null ||
-            !IsOfRow(expression))
+            !isOfRow)
         {
             return Origin.Memory;
         }
@@ -178,12 +189,19 @@ class TotalOrdering(IModel model, Func<DbContext> data)
     }
 
     /// <summary>
-    /// Whether an expression is of a row of the query, or of a group of them.
+    /// Whether an expression is of a row of the query, or of a group of them, or of a row that a limit
+    /// selected from a query of the database.
     /// </summary>
     static bool IsOfRow(Expression expression)
     {
         while (true)
         {
+            // Before a member is read through, since a DbSet that was captured is a member
+            if (IsRoot(expression))
+            {
+                return true;
+            }
+
             switch (expression)
             {
                 case MemberExpression { Expression: { } instance }:
@@ -199,7 +217,7 @@ class TotalOrdering(IModel model, Func<DbContext> data)
                 case ParameterExpression:
                     return true;
                 default:
-                    return typeof(IQueryable).IsAssignableFrom(expression.Type);
+                    return false;
             }
         }
     }
@@ -339,9 +357,17 @@ class TotalOrdering(IModel model, Func<DbContext> data)
             return expression;
         }
 
+        // Without it, which rows the limit selects once EfOrderBy has ordered it is not known, so it is
+        // left for EfOrderBy to order
+        if (!TryGetDefaultOrdering(type, out var defaultOrdering))
+        {
+            IsUndetermined = true;
+            return expression;
+        }
+
         var result = expression;
         var name = "OrderBy";
-        foreach (var (selector, descending) in DefaultOrdering.Get(data(), type))
+        foreach (var (selector, descending) in defaultOrdering)
         {
             var lambda = selector;
 
@@ -367,6 +393,29 @@ class TotalOrdering(IModel model, Func<DbContext> data)
         return result;
     }
 
+    /// <summary>
+    /// The ordering EfOrderBy applies to an entity when a query of it has none. False when it can not
+    /// be read, which is when there is no DbContext to read it from.
+    /// </summary>
+    bool TryGetDefaultOrdering(Type type, out List<(LambdaExpression Selector, bool Descending)> ordering)
+    {
+        ordering = [];
+
+        // Only an entity has one, so the DbContext is not asked for when the rows are anything else
+        if (model.FindEntityType(type) is null)
+        {
+            return true;
+        }
+
+        if (data() is not { } context)
+        {
+            return false;
+        }
+
+        ordering = DefaultOrdering.Get(context, type);
+        return true;
+    }
+
     static bool IsOrderedBeneath(MethodCallExpression call)
     {
         if (QueryChain.IsLinq(call))
@@ -375,9 +424,18 @@ class TotalOrdering(IModel model, Func<DbContext> data)
             return call.Method.Name is "Select" or "Reverse";
         }
 
-        // Include, AsNoTracking, TagWith, and so on, which leave the rows as they are
-        return call.Method.DeclaringType == typeof(EntityFrameworkQueryableExtensions) ||
-               call.Method.DeclaringType == typeof(RelationalQueryableExtensions);
+        // Include, AsNoTracking, TagWith, and so on, which leave the rows as they are. Not FromSql, which
+        // is given the DbSet the rows are of rather than a query of them, so nothing can go beneath it.
+        return (call.Method.DeclaringType == typeof(EntityFrameworkQueryableExtensions) ||
+                call.Method.DeclaringType == typeof(RelationalQueryableExtensions)) &&
+               !IsOfDbSet(call);
+    }
+
+    static bool IsOfDbSet(MethodCallExpression call)
+    {
+        var type = call.Method.GetParameters()[0].ParameterType;
+        return type.IsGenericType &&
+               type.GetGenericTypeDefinition() == typeof(DbSet<>);
     }
 
     static MethodCallExpression Order(Expression source, string name, LambdaExpression selector)
