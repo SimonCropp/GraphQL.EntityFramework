@@ -1,7 +1,7 @@
 /// <summary>
 /// Adds the key to the end of the ordering of a query, so that no two rows tie.
 /// </summary>
-class TotalOrdering(IModel model, Func<DbContext> data)
+class TotalOrdering(IModel model, Func<DbContext?> data)
 {
     static FrozenDictionary<(Type Type, string Name), MethodInfo> orderMethods =
         new[] {typeof(Queryable), typeof(Enumerable)}
@@ -350,9 +350,17 @@ class TotalOrdering(IModel model, Func<DbContext> data)
             return expression;
         }
 
+        // Without it, which rows the limit selects once EfOrderBy has ordered it is not known, so it is
+        // left for EfOrderBy to order
+        if (!TryGetDefaultOrdering(type, out var defaultOrdering))
+        {
+            IsUndetermined = true;
+            return expression;
+        }
+
         var result = expression;
         var name = "OrderBy";
-        foreach (var (selector, descending) in DefaultOrdering.Get(data(), type))
+        foreach (var (selector, descending) in defaultOrdering)
         {
             var lambda = selector;
 
@@ -376,6 +384,29 @@ class TotalOrdering(IModel model, Func<DbContext> data)
         }
 
         return result;
+    }
+
+    /// <summary>
+    /// The ordering EfOrderBy applies to an entity when a query of it has none. False when it can not
+    /// be read, which is when there is no DbContext to read it from.
+    /// </summary>
+    bool TryGetDefaultOrdering(Type type, out List<(LambdaExpression Selector, bool Descending)> ordering)
+    {
+        ordering = [];
+
+        // Only an entity has one, so the DbContext is not asked for when the rows are anything else
+        if (model.FindEntityType(type) is null)
+        {
+            return true;
+        }
+
+        if (data() is not { } context)
+        {
+            return false;
+        }
+
+        ordering = DefaultOrdering.Get(context, type);
+        return true;
     }
 
     static bool IsOrderedBeneath(MethodCallExpression call)

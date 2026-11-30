@@ -446,6 +446,62 @@ public class SplitQueryPagingTests
     }
 
     /// <summary>
+    /// The default ordering of EfOrderBy is read from the DbContext. Where one can not be resolved, a
+    /// limit of an entity that has no ordering is left for EfOrderBy to order, and the query is not split.
+    /// </summary>
+    [Test]
+    public async Task ApplyProjection_does_not_split_an_unordered_limit_when_the_DbContext_can_not_be_resolved()
+    {
+        var service = new EfGraphQLService<PagingDbContext>(
+            sqlInstance.Model,
+            (_, _) => throw new("Can not be resolved"));
+        await using var data = NewContext(new(), QuerySplittingBehavior.SplitQuery);
+        var query = data.DefaultOrdereds.Take(5);
+
+        var applied = service.ApplyProjection(new ResolveFieldContext(), query);
+
+        await Assert.That(applied.Expression is MethodCallExpression {Method.Name: "AsSingleQuery"}).IsTrue();
+        var rows = await applied
+            .Select(_ => new
+            {
+                _.Number,
+                Category = _.Category.Name,
+                Children = _.Children.Select(_ => _.Owner).ToList()
+            })
+            .ToListAsync();
+        await Assert.That(rows.Count).IsEqualTo(5);
+        foreach (var row in rows)
+        {
+            await Assert.That(row.Children).IsEquivalentTo([row.Number, row.Number]);
+        }
+    }
+
+    /// <summary>
+    /// A limit that is ordered has no need of the default ordering, and neither do rows that are
+    /// not an entity, so a DbContext is not resolved for either.
+    /// </summary>
+    [Test]
+    public async Task ApplyProjection_does_not_resolve_the_DbContext_for_a_limit_that_has_no_default_ordering()
+    {
+        var service = new EfGraphQLService<PagingDbContext>(
+            sqlInstance.Model,
+            (_, _) => throw new("Should not be resolved"));
+        await using var data = NewContext(new(), QuerySplittingBehavior.SplitQuery);
+        var ordered = data.DefaultOrdereds.OrderBy(_ => _.Number).Take(5);
+        var values = data.Entities.Where(_ => data.Entities.Select(_ => _.Number).Distinct().Take(5).Contains(_.Number));
+
+        var appliedOrdered = service.ApplyProjection(new ResolveFieldContext(), ordered);
+        var appliedValues = service.ApplyProjection(new ResolveFieldContext(), values);
+
+        await Assert.That(appliedOrdered.Expression is MethodCallExpression {Method.Name: "AsSingleQuery"}).IsFalse();
+        await Assert.That(appliedValues.Expression is MethodCallExpression {Method.Name: "AsSingleQuery"}).IsFalse();
+        await Assert.That(appliedOrdered.ToQueryString()).Contains("ORDER BY [d].[Number], [d].[Id]");
+        await Assert.That(appliedValues.ToQueryString()).Contains("ORDER BY [e1].[Number]");
+        await Assert.That(await appliedOrdered.CountAsync()).IsEqualTo(5);
+        await Assert.That(await appliedValues.CountAsync()).IsEqualTo(5);
+    }
+
+    /// <summary>
     /// The key is in the ordering that selects the page, in both of the statements.
     /// </summary>
     [Test]

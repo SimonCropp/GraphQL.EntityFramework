@@ -16,6 +16,10 @@
     /// <paramref name="disableTracking"/> applies AsNoTracking only when no select is added, since
     /// a select creates new instances that EF does not track, so AsNoTracking would do nothing.
     /// </summary>
+    /// <param name="data">
+    /// The DbContext of the query, which is only asked for when it is needed. Null when one can not
+    /// be resolved.
+    /// </param>
     /// <param name="limitFollows">
     /// Whether the caller limits the rows of the query this returns, such as to a page.
     /// TODO: Remove with <see cref="PagedOrdering"/>, when the minimum EF version has the fix.
@@ -30,7 +34,7 @@
         IResolveFieldContext context,
         Filters<TDbContext>? filters,
         IQueryable<TItem> query,
-        Func<TDbContext> data,
+        Func<TDbContext?> data,
         bool disableTracking = false,
         bool limitFollows = false,
         bool callerComposes = false)

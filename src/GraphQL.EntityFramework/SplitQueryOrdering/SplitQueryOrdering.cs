@@ -20,7 +20,8 @@ static class SplitQueryOrdering
 
     /// <param name="data">
     /// Only called when it is needed, since a resolver that builds its own query can have a field
-    /// context that a DbContext can not be resolved from.
+    /// context that a DbContext can not be resolved from. Null when one can not be. A limit that
+    /// needs it is then left as it is, and the query is not split.
     /// </param>
     /// <param name="limitFollows">
     /// Whether the caller limits the rows after this, so the limit is not part of the query yet.
@@ -36,7 +37,7 @@ static class SplitQueryOrdering
     public static IQueryable<TItem> Apply<TItem>(
         IQueryable<TItem> query,
         IModel model,
-        Func<DbContext> data,
+        Func<DbContext?> data,
         bool limitFollows,
         bool callerComposes)
         where TItem : class
@@ -79,7 +80,7 @@ static class SplitQueryOrdering
         return query.Provider.CreateQuery<TItem>(expression);
     }
 
-    static bool CanBeSplit(Expression expression, IModel model, Func<DbContext> data, bool callerComposes)
+    static bool CanBeSplit(Expression expression, IModel model, Func<DbContext?> data, bool callerComposes)
     {
         var chosen = SplittingFinder.Find(expression);
         if (chosen is not null)
@@ -89,12 +90,13 @@ static class SplitQueryOrdering
 
         // The caller can still call AsSplitQuery, where the provider has it. The options of the context
         // are not looked at, since a DbContext can not always be resolved for a caller that composes.
-        if (callerComposes)
+        if (callerComposes ||
+            data() is not { } context)
         {
             return IsRelational(model);
         }
 
-        foreach (var extension in data().GetService<IDbContextOptions>().Extensions)
+        foreach (var extension in context.GetService<IDbContextOptions>().Extensions)
         {
             if (extension is RelationalOptionsExtension relational)
             {
