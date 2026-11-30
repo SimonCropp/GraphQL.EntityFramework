@@ -255,6 +255,22 @@ public class PagingQuery :
                 return context.DbContext.Entities.Where(_ => categories.Any(category => category.Id == _.CategoryId));
             });
         AddQueryField(
+            name: "listMaxBy",
+            resolve: _ => _.DbContext.Entities.Where(_ => _.Category.Entities.MaxBy(_ => _.Rank)!.Number == _.Number));
+        AddQueryField(
+            name: "listMinBy",
+            resolve: _ => _.DbContext.Entities.Where(_ => _.Category.Entities.MinBy(_ => _.Rank)!.Number == _.Number));
+        AddQueryField(
+            name: "listQueryableMaxBy",
+            resolve: context => context.DbContext.Entities
+                .Where(_ => context.DbContext.Set<PagedCategory>().MaxBy(_ => _.Name)!.Id == _.CategoryId));
+        AddQueryField(
+            name: "listGroupMaxBy",
+            resolve: _ => _.DbContext.Entities.GroupBy(_ => _.CategoryId).Select(_ => _.MaxBy(_ => _.Rank)!));
+        AddQueryField(
+            name: "defaultOrderedReverseTake",
+            resolve: _ => _.DbContext.DefaultOrdereds.Reverse().Take(5));
+        AddQueryField(
             name: "listDbSetPredicate",
             resolve: context => context.DbContext.Entities
                 .Where(_ => context.DbContext.Set<PagedCategory>().OrderBy(_ => _.Name).First().Id == _.CategoryId));

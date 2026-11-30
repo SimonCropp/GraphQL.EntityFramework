@@ -85,11 +85,14 @@ It defaults to false.
 
 Each statement of a split query selects the parents again. When a page of them is ordered by something that ties, such as a title, the database can break the ties differently in each statement, and so select different parents. From EF 11 that throws `The results of a split query could not be correlated because the data was modified concurrently while the query was executing`, even though nothing was modified, and retrying does not help. Before EF 11 the collections came back empty.
 
-So, for a query that is split, by this option, by `AsSplitQuery`, or by `UseQuerySplittingBehavior`, the key is added to the end of the ordering of every row limit: the `skip` and `take` arguments, the page of a connection, and any `Skip`, `Take`, or `First` a resolver composed, including those in a predicate or a subquery. A query that is not split is left as it is.
+So, for a query that is split, by this option, by `AsSplitQuery`, or by `UseQuerySplittingBehavior`, the key is added to the end of the ordering of every row limit: the `skip` and `take` arguments, the page of a connection, and any `Skip`, `Take`, `First`, or `MaxBy` a resolver composed, including those in a predicate or a subquery. A query that is not split is left as it is.
+
+Where a limit can not be ordered that way, the query is executed as a single query instead, the same as with `AsSingleQuery`, since with one statement there is no other for it to disagree with. That is when the rows have nothing to identify them, such as a keyless entity, or a projection that does not have the key of what it projects, and when the ordering is random, such as by `Guid.NewGuid()`.
 
  * Part of this is a bug in EF, [dotnet/efcore#39206](https://github.com/dotnet/efcore/issues/39206), that is [fixed](https://github.com/dotnet/efcore/pull/39687) for EF 12.
- * A resolver that calls `ApplyProjection`, and then limits the query it returns, has to order the query first. Whether a query with no ordering will be limited is not known at that point.
- * A query a resolver runs for itself is not changed, nor is one ordered by a type that has no key to add, such as a keyless entity.
+ * A resolver that calls `ApplyProjection`, and then limits the query it returns, has to order the query first. Whether a query with no ordering will be limited is not known at that point. Nor is whether it will be split, so the key is added to the ordering of one that has an ordering, unless it has had `AsSingleQuery` called on it.
+ * A query a resolver runs for itself is not changed.
+ * A limit that is inside raw SQL, a view, or a function can not be seen, so call `AsSingleQuery` where one is not deterministic.
 
 
 #### OrderNavigationsByKey

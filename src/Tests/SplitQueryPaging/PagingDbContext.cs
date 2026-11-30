@@ -15,7 +15,8 @@ public class PagingDbContext(DbContextOptions options) :
             _.Ignore(
                 CoreEventId.RowLimitingOperationWithoutOrderByWarning,
                 CoreEventId.FirstWithoutOrderByAndFilterWarning,
-                RelationalEventId.MultipleCollectionIncludeWarning));
+                RelationalEventId.MultipleCollectionIncludeWarning,
+                RelationalEventId.OwnedEntityMappedToJsonCollectionWarning));
     }
 
     public DbSet<PagedEntity> Entities { get; set; } = null!;
@@ -28,6 +29,7 @@ public class PagingDbContext(DbContextOptions options) :
     public DbSet<PagedOwner> Owners { get; set; } = null!;
     public DbSet<PagedAutoIncluded> AutoIncludeds { get; set; } = null!;
     public DbSet<PagedShadowKey> ShadowKeys { get; set; } = null!;
+    public DbSet<PagedDocument> Documents { get; set; } = null!;
     public DbSet<PagedDefaultOrdered> DefaultOrdereds { get; set; } = null!;
     public DbSet<PagedDefaultOrderedByKey> DefaultOrderedByKeys { get; set; } = null!;
 
@@ -95,6 +97,14 @@ public class PagingDbContext(DbContextOptions options) :
         shadowKey.HasOne(_ => _.Category).WithMany().HasForeignKey(_ => _.CategoryId);
         shadowKey.HasMany(_ => _.Children).WithOne().HasForeignKey("ParentId");
 
+        var document = builder.Entity<PagedDocument>();
+        document.OwnsMany(_ => _.Json, _ => _.ToJson());
+        document.ComplexCollection(_ => _.Complex, _ => _.ToJson());
+
+        builder.Entity<PagedKeyless>()
+            .HasNoKey()
+            .ToSqlQuery("select Number, Rank from Entities");
+
         var defaultOrdered = builder.Entity<PagedDefaultOrdered>();
         defaultOrdered.HasOne(_ => _.Category).WithMany().HasForeignKey(_ => _.CategoryId);
         defaultOrdered.HasMany(_ => _.Children).WithOne().HasForeignKey(_ => _.ParentId);
@@ -143,6 +153,7 @@ public class PagingDbContext(DbContextOptions options) :
                 new PagedEntity
                 {
                     Number = number,
+                    Optional = number % 2 == 0 ? number : null,
                     Category = category,
                     Secondary = secondary,
                     Children = [Child(number), Child(number)],
@@ -200,6 +211,14 @@ public class PagingDbContext(DbContextOptions options) :
                     Children = [new() {Owner = number}, new() {Owner = number}]
                 });
             data.Add(
+                new PagedDocument
+                {
+                    Number = number,
+                    Json = [new() {Value = number + 3}, new() {Value = number + 1}],
+                    Complex = [new() {Value = number + 3}, new() {Value = number + 1}],
+                    Primitives = [number + 3, number + 1, number + 2]
+                });
+            data.Add(
                 new PagedDefaultOrdered
                 {
                     Number = number,
@@ -253,6 +272,8 @@ public class PagedEntity
     public Guid Id { get; set; } = Guid.NewGuid();
     public int Number { get; set; }
     public int Rank { get; set; }
+    // Null for the odd numbers, and different for the rest
+    public int? Optional { get; set; }
     public Guid CategoryId { get; set; }
     public PagedCategory Category { get; set; } = null!;
     public Guid? SecondaryId { get; set; }
@@ -435,6 +456,31 @@ public class PagedShadowKeyChild
 {
     public Guid Id { get; set; } = Guid.NewGuid();
     public int Owner { get; set; }
+}
+
+public class PagedDocument
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public int Number { get; set; }
+    public List<PagedDocumentItem> Json { get; set; } = [];
+    public List<PagedDocumentValue> Complex { get; set; } = [];
+    public List<int> Primitives { get; set; } = [];
+}
+
+public class PagedDocumentItem
+{
+    public int Value { get; set; }
+}
+
+public class PagedDocumentValue
+{
+    public int Value { get; set; }
+}
+
+public class PagedKeyless
+{
+    public int Number { get; set; }
+    public int Rank { get; set; }
 }
 
 public class PagedDefaultOrdered

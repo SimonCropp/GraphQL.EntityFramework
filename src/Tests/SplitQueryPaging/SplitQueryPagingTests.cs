@@ -143,6 +143,9 @@ public class SplitQueryPagingTests
         yield return () => new("EfOrderBy_single_take", $"defaultOrderedSingleTake {{ {oneReference} }}");
         yield return () => new("EfOrderBy_where_take", $"defaultOrderedWhereTake {{ {oneReference} }}", _ => _ is >= 20 and < 30);
 
+        // Reversed, so the lowest rank
+        yield return () => new("EfOrderBy_reverse_take", $"defaultOrderedReverseTake {{ {oneReference} }}", _ => _ < 10);
+
         // EfOrderBy rejects an ordering that repeats its default, which adding the key here does
         yield return () => new("EfOrderBy_key_list", $"defaultOrderedByKeys(orderBy: {{rank: descending}}, take: 5) {{ {oneReference} }}", _ => _ >= 30);
         yield return () => new("EfOrderBy_key_connection", $"defaultOrderedByKeyConnection(first: 5) {{ items {{ {oneReference} }} }}", _ => _ >= 30);
@@ -182,6 +185,10 @@ public class SplitQueryPagingTests
         yield return () => new("Predicate_navigation", $"listPredicate {{ {item} }}");
         yield return () => new("Predicate_unordered_navigation", $"listUnorderedPredicate {{ {item} }}");
         yield return () => new("Predicate_query", $"listDbSetPredicate {{ {item} }}");
+        yield return () => new("MaxBy", $"listMaxBy {{ {item} }}");
+        yield return () => new("MinBy", $"listMinBy {{ {item} }}");
+        yield return () => new("MaxBy_query", $"listQueryableMaxBy {{ {item} }}");
+        yield return () => new("MaxBy_group", $"listGroupMaxBy {{ {item} }}");
         yield return () => new("Filtered_include", "filteredInclude { display children { number children { owner } } }");
         yield return () => new("EfOrderBy_predicate", $"defaultOrderedPredicate {{ {oneReference} }}", _ => _ >= 30);
     }
@@ -239,6 +246,127 @@ public class SplitQueryPagingTests
     [MethodDataSource(nameof(UnaffectedCases))]
     public Task Unaffected(Case @case) =>
         AssertConsistent(@case);
+
+    /// <summary>
+    /// A query that has no ties returns the same rows, in the same order, as it does without the fix.
+    /// </summary>
+    public static IEnumerable<Func<(string Name, Func<PagingDbContext, IQueryable<PagedEntity>> Query)>> OrderedQueries()
+    {
+        yield return () => ("OrderBy", _ => _.Entities.OrderBy(_ => _.Number).Take(5));
+        yield return () => ("OrderByDescending", _ => _.Entities.OrderByDescending(_ => _.Number).Take(5));
+        yield return () => ("OrderBy_key", _ => _.Entities.OrderBy(_ => _.Id).Take(5));
+        yield return () => ("OrderByDescending_key", _ => _.Entities.OrderByDescending(_ => _.Id).Take(5));
+        yield return () => ("OrderBy_thenBy", _ => _.Entities.OrderBy(_ => _.Number % 10).ThenBy(_ => _.Number).Skip(1).Take(5));
+        yield return () => ("OrderBy_thenByDescending", _ => _.Entities.OrderBy(_ => _.Rank).ThenByDescending(_ => _.Number).Take(5));
+        yield return () => ("OrderBy_navigation_key", _ => _.Entities.OrderBy(_ => _.Category.Id).ThenBy(_ => _.Number).Take(5));
+        yield return () => ("OrderBy_reverse", _ => _.Entities.OrderBy(_ => _.Number).Reverse().Take(5));
+        yield return () => ("OrderBy_take_orderBy", _ => _.Entities.OrderBy(_ => _.Number).Take(20).OrderByDescending(_ => _.Number).Take(5));
+        yield return () => ("OrderBy_where", _ => _.Entities.OrderBy(_ => _.Number).Where(_ => _.Number > 5).Take(5));
+        yield return () => ("OrderBy_ofType", _ => _.Entities.OrderBy(_ => _.Number).OfType<PagedEntity>().Take(5));
+        // Order and OrderDescending order an entity by its key
+        yield return () => ("Order", _ => _.Entities.Order().Take(5));
+        yield return () => ("OrderDescending", _ => _.Entities.OrderDescending().Take(5));
+        yield return () => ("OrderDescending_where", _ => _.Entities.OrderDescending().Where(_ => _.Number > 5).Take(5));
+        yield return () => ("OrderDescending_thenBy", _ => _.Entities.OrderDescending().ThenBy(_ => _.Number).Take(5));
+        yield return () => ("OrderDescending_reverse", _ => _.Entities.OrderDescending().Reverse().Take(5));
+        yield return () => ("OrderDescending_in_union", _ => _.Entities.Where(_ => _.Number < 3).Union(_.Entities.OrderDescending().Take(5)));
+        yield return () => ("OrderDescending_in_predicate", data => data.Entities.Where(_ => data.Entities.OrderDescending().Take(5).Contains(_)));
+        yield return () => ("OrderBy_in_predicate", data => data.Entities.Where(_ => data.Entities.OrderByDescending(_ => _.Number).Take(5).Contains(_)));
+        yield return () => ("First_in_predicate", data => data.Entities.Where(_ => data.Entities.OrderByDescending(_ => _.Number).First() == _));
+        yield return () => ("Last_in_predicate", data => data.Entities.Where(_ => data.Entities.OrderBy(_ => _.Number).Last() == _));
+        yield return () => ("ElementAt_in_predicate", data => data.Entities.Where(_ => data.Entities.OrderBy(_ => _.Number).ElementAt(3) == _));
+        yield return () => ("MaxBy_in_predicate", data => data.Entities.Where(_ => data.Entities.MaxBy(_ => _.Number) == _));
+        yield return () => ("MinBy_in_predicate", data => data.Entities.Where(_ => data.Entities.MinBy(_ => _.Number) == _));
+        yield return () => ("MaxBy_replaces_ordering", data => data.Entities.Where(_ => data.Entities.OrderBy(_ => _.Number).MaxBy(_ => _.Number) == _));
+        yield return () => ("MaxBy_group", _ => _.Entities.GroupBy(_ => _.CategoryId).Select(_ => _.MaxBy(_ => _.Number)!));
+        // EF 12 changes what a null does here. The fix writes MaxBy and MinBy out the way EF 11 does, so
+        // when this fails after an update of EF, TotalOrdering.OrderMinMaxBy has to follow what EF then does.
+        yield return () => ("MaxBy_null", data => data.Entities.Where(_ => data.Entities.Where(_ => _.Number < 12 && (_.Number % 2 == 0 || _.Number == 3)).MaxBy(_ => _.Optional) == _));
+        yield return () => ("MinBy_null", data => data.Entities.Where(_ => data.Entities.Where(_ => _.Number < 12 && (_.Number % 2 == 0 || _.Number == 3)).MinBy(_ => _.Optional) == _));
+    }
+
+    [Test]
+    [MethodDataSource(nameof(OrderedQueries))]
+    public async Task Rows_are_unchanged((string Name, Func<PagingDbContext, IQueryable<PagedEntity>> Query) ordered)
+    {
+        await using var data = NewContext(null, QuerySplittingBehavior.SplitQuery);
+        var query = ordered.Query(data);
+        var applied = SplitQueryOrdering.Apply(query, data.Model, () => data, limitFollows: false, callerComposes: false);
+
+        var expected = await query.Select(_ => _.Number).ToListAsync();
+        var actual = await applied.Select(_ => _.Number).ToListAsync();
+
+        await Assert.That(expected).IsNotEmpty();
+        await Assert.That(actual).IsEquivalentTo(expected, CollectionOrdering.Matching);
+    }
+
+    /// <summary>
+    /// The ordering EfOrderBy applies is read from the context. A context of the same type that does
+    /// not use it, and has been queried first, does not decide it for one that does.
+    /// </summary>
+    [Test]
+    public async Task EfOrderBy_is_read_for_each_context()
+    {
+        await using var without = NewCustom(_ => { });
+        await using var with = NewCustom(_ => _.UseDefaultOrderBy());
+
+        var first = Apply(without);
+        var second = Apply(with);
+
+        await Assert.That(first).Contains("ORDER BY [d0].[Id]");
+        await Assert.That(second).Contains("ORDER BY [d0].[Rank] DESC, [d0].[Id]");
+        return;
+
+        // In a predicate, since the part of the fix that orders that stays
+        static string Apply(CustomDbContext data)
+        {
+            var query = data.DefaultOrdereds.Where(_ => data.DefaultOrdereds.Take(5).Contains(_));
+            return SplitQueryOrdering.Apply(query, data.Model, () => data, false, false).ToQueryString();
+        }
+    }
+
+    static CustomDbContext NewCustom(Action<DbContextOptionsBuilder> configure)
+    {
+        var builder = new DbContextOptionsBuilder<CustomDbContext>();
+        builder.UseSqlServer("Server=unused", _ => _.UseQuerySplittingBehavior(QuerySplittingBehavior.SplitQuery));
+        configure(builder);
+        return new(builder.Options);
+    }
+
+    class CustomDbContext(DbContextOptions options) :
+        DbContext(options)
+    {
+        public DbSet<PagedDefaultOrdered> DefaultOrdereds { get; set; } = null!;
+    }
+
+    /// <summary>
+    /// Whether the caller splits the query is not known, other than when it can not be.
+    /// </summary>
+    [Test]
+    public async Task ApplyProjection_leaves_a_single_query_as_it_is()
+    {
+        var service = new EfGraphQLService<PagingDbContext>(sqlInstance.Model, (_, _) => throw new("Should not be resolved"));
+        await using var data = NewContext(new(), QuerySplittingBehavior.SplitQuery);
+        var query = data.Entities.AsSingleQuery().OrderBy(_ => _.Rank).Take(5);
+
+        var applied = service.ApplyProjection(new ResolveFieldContext(), query);
+
+        await Assert.That(applied.Expression).IsSameReferenceAs(query.Expression);
+    }
+
+    [Test]
+    public async Task ApplyProjection_leaves_a_query_of_a_provider_that_is_not_relational_as_it_is()
+    {
+        var builder = new DbContextOptionsBuilder<CustomDbContext>();
+        builder.UseInMemoryDatabase("SplitQueryPagingTests");
+        await using var data = new CustomDbContext(builder.Options);
+        var service = new EfGraphQLService<CustomDbContext>(data.Model, (_, _) => throw new("Should not be resolved"));
+        var query = data.DefaultOrdereds.OrderBy(_ => _.Rank).Take(5);
+
+        var applied = service.ApplyProjection(new ResolveFieldContext(), query);
+
+        await Assert.That(applied.Expression).IsSameReferenceAs(query.Expression);
+    }
 
     /// <summary>
     /// The paging bug, in a query that does not involve GraphQL.EntityFramework.
@@ -405,11 +533,15 @@ public class SplitQueryPagingTests
         }
     }
 
-    static PagingDbContext NewContext(TieScrambler scrambler, QuerySplittingBehavior behavior)
+    static PagingDbContext NewContext(TieScrambler? scrambler, QuerySplittingBehavior behavior)
     {
         var builder = new DbContextOptionsBuilder<PagingDbContext>();
         builder.UseSqlServer(database.ConnectionString, _ => _.UseQuerySplittingBehavior(behavior));
-        builder.AddInterceptors(scrambler);
+        if (scrambler is not null)
+        {
+            builder.AddInterceptors(scrambler);
+        }
+
         // The fix must not add an ordering that does nothing, such as beneath a Single
         builder.ThrowOnAntiPatterns(_ =>
         {

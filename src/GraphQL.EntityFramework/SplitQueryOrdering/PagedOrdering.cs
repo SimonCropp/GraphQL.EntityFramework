@@ -12,7 +12,8 @@
 ///  * Commit: https://github.com/dotnet/efcore/commit/69af7468a80d592c78bed3af0130148ccdee9c9a
 /// It is in the 12.0-preview1 milestone, and not in 11.0.
 /// Split_query_paging_bug_is_still_in_EF and ApplyProjection_does_not_order_an_unordered_query in the
-/// tests fail once it is fixed, and go with this. The rest of the tests there stay, and pass.
+/// tests fail once it is fixed, and go with this, as do the two in SplitQueryLimitTests that have a
+/// TODO. The rest of the tests stay, and pass, with EfOrderBy 2.0.1 or higher.
 /// Remove with it:
 ///  * the call in <see cref="SplitQueryOrdering.Apply{TItem}"/>, where the ordering that
 ///    <see cref="SubqueryOrdering"/> applies stays

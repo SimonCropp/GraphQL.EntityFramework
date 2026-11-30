@@ -63,8 +63,15 @@ class TieScrambler :
     {
         public List<(int Position, string Text)> Insertions { get; } = [];
 
-        public override void Visit(OrderByClause node) =>
-            Insertions.Add((node.StartOffset + node.FragmentLength, ", NEWID()"));
+        public override void Visit(OrderByClause node)
+        {
+            // Can only be in it the once
+            var isRandom = node.OrderByElements.Any(_ => _.Expression is FunctionCall {FunctionName.Value: "NEWID"});
+            if (!isRandom)
+            {
+                Insertions.Add((node.StartOffset + node.FragmentLength, ", NEWID()"));
+            }
+        }
 
         // A TOP with no ORDER BY is all ties
         public override void Visit(QuerySpecification node)

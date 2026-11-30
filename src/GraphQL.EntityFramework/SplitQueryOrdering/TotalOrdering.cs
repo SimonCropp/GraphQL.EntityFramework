@@ -3,8 +3,6 @@
 /// </summary>
 class TotalOrdering(IModel model, Func<DbContext> data)
 {
-    static MethodInfo propertyMethod = typeof(EF).GetMethod(nameof(EF.Property))!;
-
     static FrozenDictionary<(Type Type, string Name), MethodInfo> orderMethods =
         new[] {typeof(Queryable), typeof(Enumerable)}
             .SelectMany(_ => _.GetMethods())
@@ -12,22 +10,44 @@ class TotalOrdering(IModel model, Func<DbContext> data)
                         _.GetParameters().Length == 2)
             .ToFrozenDictionary(_ => (_.DeclaringType!, _.Name));
 
+    RowIdentity identity = new(model);
+
+    /// <summary>
+    /// Whether there was a limit that could not be given an ordering with no ties.
+    /// </summary>
+    public bool IsUndetermined { get; private set; }
+
     /// <summary>
     /// Adds the key to the ordering of the query, or orders it by the key when it has none.
     /// </summary>
     public Expression Order(Expression source)
     {
-        if (!IsTranslated(source))
+        switch (GetOrigin(source))
         {
-            return source;
-        }
+            case Origin.Database:
+                if (TryExtend(source, out var extended))
+                {
+                    return extended;
+                }
 
-        if (TryExtend(source, out var extended))
-        {
-            return extended;
-        }
+                return AddOrdering(source);
+            case Origin.Position:
+                if (TryExtend(source, out var positional) ||
+                    !QueryChain.IsReordered(source))
+                {
+                    return positional;
+                }
 
-        return AddOrdering(source);
+                return AddOrdering(source);
+            case Origin.Memory:
+                // EF can also send the list to the database, and then the order it is in is only that
+                // of the list until something reorders it
+                IsUndetermined |= QueryChain.IsReordered(source);
+                return source;
+            default:
+                IsUndetermined = true;
+                return source;
+        }
     }
 
     /// <summary>
@@ -35,26 +55,133 @@ class TotalOrdering(IModel model, Func<DbContext> data)
     /// </summary>
     public Expression Extend(Expression source)
     {
+        // There is no limit yet, so nothing that has to be determined
+        var isUndetermined = IsUndetermined;
         TryExtend(source, out var extended);
+        IsUndetermined = isUndetermined;
         return extended;
     }
 
     /// <summary>
-    /// Whether the rows come from the database. An in memory list that was captured is evaluated
-    /// before the query is, and its First is its first item, not the one with the lowest key.
+    /// Writes a MinBy or MaxBy out as the ordering and First that EF makes of it, since there is
+    /// nowhere in it to add the key.
     /// </summary>
-    static bool IsTranslated(Expression expression)
+    /// <remarks>
+    /// EF 12 orders a nullable selector differently, and keeps the ordering beneath to break a tie, so
+    /// this has to change with it. The MinBy and MaxBy cases of Rows_are_unchanged in the tests fail
+    /// until it does.
+    /// </remarks>
+    public Expression OrderMinMaxBy(MethodCallExpression call)
+    {
+        var source = call.Arguments[0];
+        if (GetOrigin(source) is Origin.Memory or Origin.Unknown ||
+            QueryChain.GetLambda(call.Arguments[1]) is not { } selector)
+        {
+            IsUndetermined = true;
+            return call;
+        }
+
+        // Replaced by the ordering of the operator
+        while (source is MethodCallExpression beneath &&
+               (QueryChain.IsOrdering(beneath) || QueryChain.IsClosedOrdering(beneath)))
+        {
+            source = beneath.Arguments[0];
+        }
+
+        var name = call.Method.Name == "MinBy" ? "OrderBy" : "OrderByDescending";
+        var ordered = Order(source, name, selector);
+        var extended = AddKey(ordered);
+        // Selects the same row every time as it is, or there is no key to add
+        if (extended == ordered)
+        {
+            return call;
+        }
+
+        var type = call.Method.GetGenericArguments()[0];
+        var canBeNull = !type.IsValueType || Nullable.GetUnderlyingType(type) is not null;
+        return Expression.Call(
+            call.Method.DeclaringType!,
+            canBeNull ? "FirstOrDefault" : "First",
+            [type],
+            extended);
+    }
+
+    enum Origin
+    {
+        Database,
+        // A list that was captured. It is evaluated before the query is, and its First is its first
+        // item, not the one with the lowest key.
+        Memory,
+        // A collection that has an order of its own
+        Position,
+        Unknown
+    }
+
+    Origin GetOrigin(Expression expression)
     {
         while (QueryChain.TryGetOperator(expression, out _, out var source))
         {
             expression = source;
         }
 
-        if (typeof(IQueryable).IsAssignableFrom(expression.Type))
+        if (IsRoot(expression))
         {
-            return true;
+            return Origin.Database;
         }
 
+        // Evaluated by EF, the same as a list that was captured is
+        if (CapturedQuery.IsOfDatabase(expression) == false)
+        {
+            return Origin.Memory;
+        }
+
+        // Could result in either
+        if (expression is MethodCallExpression call &&
+            !IsOfRow(call))
+        {
+            return Origin.Unknown;
+        }
+
+        var element = QueryChain.GetElementType(expression.Type);
+        if (element is null ||
+            !IsOfRow(expression))
+        {
+            return Origin.Memory;
+        }
+
+        return identity.IsPositional(expression, element) switch
+        {
+            true => Origin.Position,
+            false => Origin.Database,
+            null => Origin.Unknown
+        };
+    }
+
+    /// <summary>
+    /// Whether an expression is a query of the database, such as a DbSet, the Set of a DbContext, or SQL.
+    /// </summary>
+    static bool IsRoot(Expression expression)
+    {
+        if (!typeof(IQueryable).IsAssignableFrom(expression.Type))
+        {
+            return false;
+        }
+
+        if (expression is MethodCallExpression call)
+        {
+            return typeof(DbContext).IsAssignableFrom(call.Object?.Type) ||
+                   call.Method.DeclaringType == typeof(RelationalDatabaseFacadeExtensions);
+        }
+
+        return expression is QueryRootExpression ||
+               CapturedQuery.IsOfDatabase(expression) == true;
+    }
+
+    /// <summary>
+    /// Whether an expression is of a row of the query, or of a group of them.
+    /// </summary>
+    static bool IsOfRow(Expression expression)
+    {
         while (true)
         {
             switch (expression)
@@ -69,7 +196,6 @@ class TotalOrdering(IModel model, Func<DbContext> data)
                 case MethodCallExpression { Object: null, Arguments.Count: > 0 } call:
                     expression = call.Arguments[0];
                     continue;
-                // A row of the query, or a group of them
                 case ParameterExpression:
                     return true;
                 default:
@@ -96,8 +222,9 @@ class TotalOrdering(IModel model, Func<DbContext> data)
             return true;
         }
 
-        // Ordered when the limit itself was
-        if (QueryChain.IsRowLimit(call))
+        // A limit was ordered when it was reached itself
+        if (QueryChain.IsClosedOrdering(call) ||
+            QueryChain.IsRowLimit(call))
         {
             return true;
         }
@@ -107,26 +234,78 @@ class TotalOrdering(IModel model, Func<DbContext> data)
             return false;
         }
 
+        // The rows that were made from the same one tie, and an ordering of those would replace this one
+        if (Multiplies(call))
+        {
+            IsUndetermined = true;
+        }
+
         result = QueryChain.WithSource(call, extended);
         return true;
     }
 
-    Expression AddKey(MethodCallExpression ordering)
+    /// <summary>
+    /// Whether an operator can make more than one row from a row of the query it is applied to.
+    /// </summary>
+    bool Multiplies(MethodCallExpression call)
     {
-        var type = ordering.Method.GetGenericArguments()[0];
-        var parameter = Expression.Parameter(type, "_");
-        HashSet<string>? ordered = null;
-        Expression result = ordering;
-        foreach (var (path, body) in GetKeys(parameter))
+        if (!QueryChain.IsLinq(call))
         {
-            ordered ??= GetPaths(ordering);
-            if (!ordered.Contains(path))
+            return false;
+        }
+
+        switch (call.Method.Name)
+        {
+            case "SelectMany" or "RightJoin" or "FullJoin":
+                return true;
+            case "Join" or "LeftJoin":
+                return QueryChain.GetLambda(call.Arguments[3]) is not { } key ||
+                       !identity.IsIdentity(call.Arguments[1], key);
+            default:
+                return false;
+        }
+    }
+
+    MethodCallExpression AddKey(MethodCallExpression ordering)
+    {
+        if (StartsClosed(ordering))
+        {
+            return ordering;
+        }
+
+        var parameter = Expression.Parameter(ordering.Method.GetGenericArguments()[0], "_");
+        var key = identity.Get(ordering.Arguments[0], parameter);
+        if (key is null)
+        {
+            IsUndetermined = true;
+            return ordering;
+        }
+
+        var ordered = GetPaths(ordering);
+        var result = ordering;
+        foreach (var body in key)
+        {
+            if (!MemberPath.TryGet(body, out _, out var path) ||
+                !ordered.Contains(path))
             {
                 result = Order(result, "ThenBy", Expression.Lambda(body, parameter));
             }
         }
 
         return result;
+    }
+
+    static bool StartsClosed(MethodCallExpression ordering)
+    {
+        Expression expression = ordering;
+        while (expression is MethodCallExpression call &&
+               QueryChain.IsOrdering(call))
+        {
+            expression = call.Arguments[0];
+        }
+
+        return expression is MethodCallExpression first &&
+               QueryChain.IsClosedOrdering(first);
     }
 
     /// <summary>
@@ -136,22 +315,27 @@ class TotalOrdering(IModel model, Func<DbContext> data)
     /// </summary>
     Expression AddOrdering(Expression expression)
     {
-        if (QueryChain.TryGetOperator(expression, out var call, out var source) &&
-            IsOrderedBeneath(call))
+        var isOperator = QueryChain.TryGetOperator(expression, out var call, out var source);
+        if (isOperator &&
+            IsOrderedBeneath(call!))
         {
-            return QueryChain.WithSource(call, AddOrdering(source));
+            return QueryChain.WithSource(call!, AddOrdering(source!));
         }
 
-        var type = GetElementType(expression.Type);
-        if (type is null)
-        {
-            return expression;
-        }
-
+        var type = QueryChain.GetElementType(expression.Type)!;
         var parameter = Expression.Parameter(type, "_");
-        var keys = GetKeys(parameter).ToList();
-        if (keys.Count == 0)
+        var key = identity.Get(expression, parameter);
+        if (key is null)
         {
+            // What was filtered can still have the key that was projected away
+            if (isOperator &&
+                QueryChain.IsLinq(call!) &&
+                call!.Method.Name == "Where")
+            {
+                return QueryChain.WithSource(call, AddOrdering(source!));
+            }
+
+            IsUndetermined = true;
             return expression;
         }
 
@@ -163,18 +347,18 @@ class TotalOrdering(IModel model, Func<DbContext> data)
 
             // EfOrderBy can be set to reject an ordering that repeats the one it is configured
             // with. It does not see through EF.Property, so the key is always read with that.
-            var key = keys.Find(_ => _.Path == GetPath(selector.Body));
-            if (key.Body is not null)
+            if (MemberPath.TryGet(selector.Body, out _, out var path) &&
+                key.Find(_ => MemberPath.TryGet(_, out var _, out var keyPath) && keyPath == path) is { } body)
             {
-                keys.Remove(key);
-                lambda = Expression.Lambda(key.Body, parameter);
+                key.Remove(body);
+                lambda = Expression.Lambda(body, parameter);
             }
 
             result = Order(result, descending ? $"{name}Descending" : name, lambda);
             name = "ThenBy";
         }
 
-        foreach (var (_, body) in keys)
+        foreach (var body in key)
         {
             result = Order(result, name, Expression.Lambda(body, parameter));
             name = "ThenBy";
@@ -185,10 +369,10 @@ class TotalOrdering(IModel model, Func<DbContext> data)
 
     static bool IsOrderedBeneath(MethodCallExpression call)
     {
-        if (call.Method.DeclaringType == typeof(Queryable) ||
-            call.Method.DeclaringType == typeof(Enumerable))
+        if (QueryChain.IsLinq(call))
         {
-            return call.Method.Name == "Select";
+            // EF reverses the ordering that is beneath a Reverse, and rejects one that has none
+            return call.Method.Name is "Select" or "Reverse";
         }
 
         // Include, AsNoTracking, TagWith, and so on, which leave the rows as they are
@@ -196,7 +380,7 @@ class TotalOrdering(IModel model, Func<DbContext> data)
                call.Method.DeclaringType == typeof(RelationalQueryableExtensions);
     }
 
-    static Expression Order(Expression source, string name, LambdaExpression selector)
+    static MethodCallExpression Order(Expression source, string name, LambdaExpression selector)
     {
         var type = typeof(Enumerable);
         Expression argument = selector;
@@ -211,61 +395,7 @@ class TotalOrdering(IModel model, Func<DbContext> data)
     }
 
     /// <summary>
-    /// What identifies a row: the key of an entity, the keys of the entities of an anonymous type,
-    /// such as what a join selects, or the key of a group.
-    /// </summary>
-    IEnumerable<(string Path, Expression Body)> GetKeys(Expression instance, string? path = null)
-    {
-        var type = instance.Type;
-        var entity = model.FindEntityType(type);
-        if (entity is not null)
-        {
-            var key = entity.FindPrimaryKey();
-            if (key is null)
-            {
-                yield break;
-            }
-
-            foreach (var property in key.Properties)
-            {
-                // Not a member access, since the key can be a shadow property
-                yield return (
-                    Combine(path, property.Name),
-                    Expression.Call(null, propertyMethod.MakeGenericMethod(property.ClrType), instance, Expression.Constant(property.Name)));
-            }
-
-            yield break;
-        }
-
-        if (type.IsGenericType &&
-            type.GetGenericTypeDefinition() == typeof(IGrouping<,>))
-        {
-            var key = Expression.Property(instance, "Key");
-            if (key.Type.IsValueType ||
-                key.Type == typeof(string))
-            {
-                yield return (Combine(path, "Key"), key);
-            }
-
-            yield break;
-        }
-
-        if (!type.IsDefined(typeof(CompilerGeneratedAttribute), false))
-        {
-            yield break;
-        }
-
-        foreach (var property in type.GetProperties())
-        {
-            foreach (var key in GetKeys(Expression.Property(instance, property), Combine(path, property.Name)))
-            {
-                yield return key;
-            }
-        }
-    }
-
-    /// <summary>
-    /// The properties a chain of orderings already orders by.
+    /// The paths a chain of orderings already orders by.
     /// </summary>
     static HashSet<string> GetPaths(Expression expression)
     {
@@ -273,8 +403,8 @@ class TotalOrdering(IModel model, Func<DbContext> data)
         while (expression is MethodCallExpression call &&
                QueryChain.IsOrdering(call))
         {
-            if (UnwrapQuote(call.Arguments[1]) is LambdaExpression selector &&
-                GetPath(selector.Body) is { } path)
+            if (QueryChain.GetLambda(call.Arguments[1]) is { } selector &&
+                MemberPath.TryGet(selector.Body, out _, out var path))
             {
                 paths.Add(path);
             }
@@ -283,72 +413,5 @@ class TotalOrdering(IModel model, Func<DbContext> data)
         }
 
         return paths;
-    }
-
-    static string? GetPath(Expression expression)
-    {
-        switch (expression)
-        {
-            case UnaryExpression { NodeType: ExpressionType.Convert } convert:
-                return GetPath(convert.Operand);
-            case MemberExpression { Expression: ParameterExpression, Member: var member }:
-                return member.Name;
-            case MemberExpression { Expression: { } instance, Member: var member }:
-                if (GetPath(instance) is { } memberPath)
-                {
-                    return Combine(memberPath, member.Name);
-                }
-
-                return null;
-            case MethodCallExpression { Method.Name: nameof(EF.Property), Arguments: [var instance, ConstantExpression { Value: string name }] } call
-                when call.Method.DeclaringType == typeof(EF):
-                if (instance is ParameterExpression)
-                {
-                    return name;
-                }
-
-                if (GetPath(instance) is { } propertyPath)
-                {
-                    return Combine(propertyPath, name);
-                }
-
-                return null;
-            default:
-                return null;
-        }
-    }
-
-    static string Combine(string? path, string name)
-    {
-        if (path is null)
-        {
-            return name;
-        }
-
-        return $"{path}.{name}";
-    }
-
-    static Expression UnwrapQuote(Expression expression)
-    {
-        if (expression is UnaryExpression { NodeType: ExpressionType.Quote } quote)
-        {
-            return quote.Operand;
-        }
-
-        return expression;
-    }
-
-    static Type? GetElementType(Type type)
-    {
-        if (type.IsGenericType &&
-            type.GetGenericTypeDefinition() == typeof(IEnumerable<>))
-        {
-            return type.GetGenericArguments()[0];
-        }
-
-        return type.GetInterfaces()
-            .FirstOrDefault(_ => _.IsGenericType &&
-                                 _.GetGenericTypeDefinition() == typeof(IEnumerable<>))
-            ?.GetGenericArguments()[0];
     }
 }

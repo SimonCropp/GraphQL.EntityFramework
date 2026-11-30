@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 
@@ -8,23 +7,12 @@ using Microsoft.EntityFrameworkCore.Infrastructure;
 /// not apply it to a query that has been given an ordering. It removes its configuration from the
 /// model, so it is read from what its interceptor does to a query of nothing but the entity.
 /// No other interceptor is asked, since one can reject a query, such as for having no limit.
+/// It is not cached, since two contexts of the same type can differ in whether they use EfOrderBy,
+/// and it is only read for the limit of a split query that has no ordering.
 /// </summary>
 static class DefaultOrdering
 {
-    static ConcurrentDictionary<(Type Context, Type Entity), IReadOnlyList<(LambdaExpression Selector, bool Descending)>> cache = new();
-
-    public static IReadOnlyList<(LambdaExpression Selector, bool Descending)> Get(DbContext data, Type type)
-    {
-        var key = (data.GetType(), type);
-        if (cache.TryGetValue(key, out var ordering))
-        {
-            return ordering;
-        }
-
-        return cache.GetOrAdd(key, Read(data, type));
-    }
-
-    static List<(LambdaExpression Selector, bool Descending)> Read(DbContext data, Type type)
+    public static List<(LambdaExpression Selector, bool Descending)> Get(DbContext data, Type type)
     {
         var ordering = new List<(LambdaExpression Selector, bool Descending)>();
         var entity = data.Model.FindEntityType(type);

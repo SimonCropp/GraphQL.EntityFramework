@@ -18,6 +18,21 @@ static class CapturedQuery
         return expression != node;
     }
 
+    /// <summary>
+    /// Whether a captured query is one of EF, rather than a list that was made queryable. Null when it was
+    /// not captured.
+    /// </summary>
+    public static bool? IsOfDatabase(Expression expression)
+    {
+        if (TryEvaluate(expression, out var value) &&
+            value is IQueryable queryable)
+        {
+            return queryable.Provider is IAsyncQueryProvider;
+        }
+
+        return null;
+    }
+
     static bool TryEvaluate(Expression? expression, out object? value)
     {
         value = null;

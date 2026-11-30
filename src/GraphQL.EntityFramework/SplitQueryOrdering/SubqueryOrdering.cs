@@ -42,13 +42,22 @@ class SubqueryOrdering(TotalOrdering ordering) :
     {
         // The source first, since a limit relies on the ordering of the one beneath it
         var visited = base.VisitMethodCall(node);
-        if (visited is not MethodCallExpression call ||
-            !QueryChain.IsRowLimit(call))
+        if (visited is not MethodCallExpression call)
         {
             return visited;
         }
 
-        return QueryChain.WithSource(call, ordering.Order(call.Arguments[0]));
+        if (QueryChain.IsMinMaxBy(call))
+        {
+            return ordering.OrderMinMaxBy(call);
+        }
+
+        if (QueryChain.IsRowLimit(call))
+        {
+            return QueryChain.WithSource(call, ordering.Order(call.Arguments[0]));
+        }
+
+        return visited;
     }
 
     protected override Expression VisitMember(MemberExpression node)

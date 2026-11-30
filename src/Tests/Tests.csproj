@@ -10,6 +10,7 @@
     <PackageReference Include="GraphQL" />
     <PackageReference Include="GraphQL.SystemTextJson" />
     <PackageReference Include="EfLocalDb" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.InMemory" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" />
     <PackageReference Include="EfOrderBy" />
     <PackageReference Include="Verify.EntityFramework" />
