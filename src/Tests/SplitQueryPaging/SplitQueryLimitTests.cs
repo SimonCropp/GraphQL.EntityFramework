@@ -1,5 +1,6 @@
 using LimitQuery = System.Func<PagingDbContext, System.Linq.IQueryable<PagedEntity>>;
 using DocumentQuery = System.Func<PagingDbContext, System.Linq.IQueryable<PagedDocument>>;
+// ReSharper disable ReplaceWithSingleCallToFirst
 
 /// <summary>
 /// The limits a resolver can compose, over each kind of row one can be over. Where the row has an
@@ -409,7 +410,7 @@ public class SplitQueryLimitTests
         var isSingle = false;
         for (var run = 0; run < runs; run++)
         {
-            await using var data = NewContext(new TieScrambler());
+            await using var data = NewContext(new());
             var applied = Apply(data, query(data));
             isSingle = IsSingle(applied);
             var rows = await applied

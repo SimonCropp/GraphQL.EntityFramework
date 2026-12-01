@@ -118,7 +118,7 @@ class RowIdentity(IModel model)
 
         // Not a member access, since the key can be a shadow property
         return first.Properties
-            .Select(_ => (Expression) Expression.Call(
+            .Select(Expression (_) => Expression.Call(
                 null,
                 propertyMethod.MakeGenericMethod(_.ClrType),
                 row,
