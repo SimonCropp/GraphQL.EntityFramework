@@ -1,0 +1,66 @@
+﻿{
+  target: {
+    Type: AggregateException,
+    InnerExceptions: [
+      {
+        Message: The where path Parent.Property is not permitted. FilterParentEntity has a filter, so a where can only compare its key.,
+        Locations: [
+          {
+            Line: 4,
+            Column: 5
+          }
+        ],
+        Path: [
+          parentEntitiesFilteredWithoutProjection,
+          0,
+          children
+        ]
+      },
+      {
+        Message: The where path Parent.Property is not permitted. FilterParentEntity has a filter, so a where can only compare its key.,
+        Locations: [
+          {
+            Line: 4,
+            Column: 5
+          }
+        ],
+        Path: [
+          parentEntitiesFilteredWithoutProjection,
+          1,
+          children
+        ]
+      }
+    ]
+  },
+  sql: {
+    Text:
+select   f.Id,
+         f.Field1,
+         f.Field10,
+         f.Field2,
+         f.Field3,
+         f.Field4,
+         f.Field5,
+         f.Field6,
+         f.Field7,
+         f.Field8,
+         f.Field9,
+         f.Property,
+         f0.Id,
+         f0.Age,
+         f0.CreatedAt,
+         f0.IsActive,
+         f0.NullableAge,
+         f0.NullableCreatedAt,
+         f0.NullableIsActive,
+         f0.ParentId,
+         f0.Property
+from     FilterParentEntities as f
+         left outer join
+         FilterChildEntities as f0
+         on f.Id = f0.ParentId
+order by f.Property,
+         f.Id,
+         f0.Property
+  }
+}

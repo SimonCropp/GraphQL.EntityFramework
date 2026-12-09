@@ -690,3 +690,5 @@ public class Query :
 The arguments are parsed and mapped each time a query is executer.
 
 ArgumentProcessor is generally considered an internal API and not for public use. However there are some advanced scenarios, for example when building subscriptions, that ArgumentProcessor is useful.
+
+`ApplyGraphQlArguments` does not check the paths of a `where` or `orderBy` against the [filters](filters.md#where-and-orderby-paths), as the fields the library adds do, so a resolver that calls it can reach rows the filters hide.

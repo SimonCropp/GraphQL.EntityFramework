@@ -934,12 +934,6 @@
     }
 
     /// <summary>
-    /// The ids, where and orderBy of a navigation list or connection field, read through a field
-    /// context of the field's own, since the values can come from variables and the readers
-    /// convert them the same way the resolver would. Only fields carrying the library's where
-    /// argument qualify, so a user defined argument of the same name is left alone.
-    /// </summary>
-    /// <summary>
     /// The where and orderBy of a navigation field in the projection run inside this query, before
     /// the field's resolver, so their paths are checked here, each with the field's own context.
     /// </summary>
@@ -981,6 +975,12 @@
         }
     }
 
+    /// <summary>
+    /// The ids, where and orderBy of a navigation list or connection field, read through a field
+    /// context of the field's own, since the values can come from variables and the readers
+    /// convert them the same way the resolver would. Only fields carrying the library's where
+    /// argument qualify, so a user defined argument of the same name is left alone.
+    /// </summary>
     static NavigationArguments? ReadArguments(
         GraphQLField field,
         FieldType fieldType,

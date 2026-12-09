@@ -175,6 +175,93 @@ public partial class IntegrationTests
     }
 
     [Test]
+    public async Task Argument_path_of_navigation_connection_is_refused_before_the_query()
+    {
+        var query =
+            """
+            {
+              parentEntitiesFiltered {
+                property
+                childrenConnection(where: { parent: { property: { equal: "Value1" } } }) {
+                  edges {
+                    node {
+                      property
+                    }
+                  }
+                }
+              }
+            }
+            """;
+
+        await using var database = await sqlInstance.Build();
+        await RunQuery(database, query, null, BuildFilters(), false, ArgumentPathEntities());
+    }
+
+    // A parent loaded without the projection leaves the where to the navigation field's resolver,
+    // which checks it there
+    [Test]
+    public async Task Argument_path_of_navigation_field_is_refused_by_its_resolver()
+    {
+        var query =
+            """
+            {
+              parentEntitiesFilteredWithoutProjection {
+                property
+                children(where: { parent: { property: { equal: "Value1" } } }) {
+                  property
+                }
+              }
+            }
+            """;
+
+        await using var database = await sqlInstance.Build();
+        await RunQuery(database, query, null, BuildFilters(), false, ArgumentPathEntities());
+    }
+
+    [Test]
+    public async Task Argument_path_of_navigation_connection_is_refused_by_its_resolver()
+    {
+        var query =
+            """
+            {
+              parentEntitiesFilteredWithoutProjection {
+                property
+                childrenConnection(where: { parent: { property: { equal: "Value1" } } }) {
+                  edges {
+                    node {
+                      property
+                    }
+                  }
+                }
+              }
+            }
+            """;
+
+        await using var database = await sqlInstance.Build();
+        await RunQuery(database, query, null, BuildFilters(), false, ArgumentPathEntities());
+    }
+
+    // Allowed paths still reach the resolver's in memory pass
+    [Test]
+    public async Task Argument_path_of_navigation_field_allowed_by_its_resolver()
+    {
+        var query =
+            """
+            {
+              parentEntitiesFilteredWithoutProjection {
+                property
+                children(where: { property: { equal: "Value3" } }) {
+                  property
+                }
+              }
+            }
+            """;
+
+        await using var database = await sqlInstance.Build();
+        await RunQuery(database, query, null, ChildFilters(), false, ArgumentPathEntities());
+    }
+
+    [Test]
     public async Task Argument_path_on_the_returned_entity_is_allowed()
     {
         var query =

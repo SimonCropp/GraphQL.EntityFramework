@@ -137,7 +137,11 @@ So the paths of a field's `where` and `orderBy` are checked before they are appl
  * A path on the entity the field returns is allowed, since its own rows are filtered afterwards.
  * Once a path reaches, through a navigation, an entity a filter applies to (a filter on the entity, a base type or a derived type), a `where` can only compare that entity's key, with `equal`, `notEqual` or `in`, and an `orderBy` can not use it.
 
+A connection's `totalCount`, and the rows `skip`, `take` and paging count past, are counted in the query, before the filters run. So even a path on the entity the field returns can tell a caller how many hidden rows match it, such as through a `totalCount` that is higher than the rows they can see.
+
 A refused path fails the query with an error naming the path. Values given inline and through variables are checked the same way, and so are the arguments of a navigation field, before the query that applies them runs.
+
+The check is made by the fields the library adds. A custom resolver that calls `ApplyGraphQlArguments` applies the arguments without it.
 
 Matching by key lets a query find the rows related to an entity whose key the caller already has, and only tells them whether that entity is the one related. A range or string comparison on the key, such as `greaterThan` or `startsWith`, would find keys the caller does not have, so it is refused. An entity with a composite key can not be matched by one part of it, since that part matches every entity that shares it. A quantifier on a filtered collection still tells them whether related rows exist. Where keys can be guessed, such as sequential integers, a caller can still try them one at a time, or many at once with `in`; a custom rule can refuse those.
 
@@ -149,6 +153,8 @@ Matching by key lets a query find the rows related to an entity whose key the ca
 snippet: argument-path-check
 
 A `where` gives one path per comparison: the path of a comparison inside a collection quantifier starts with the collection, and a quantifier with nothing inside it, or an `isNull`, ends at the navigation. `ArgumentPath.Comparison` is the comparison the path ends in, null for an `orderBy` and for a quantifier with nothing inside it. Each `ArgumentPathStep` has the type the member is on, its type, and whether it is a navigation, a collection or the key (one property of a composite key is not the key). The rule runs for every path of a field with a `where` or `orderBy`, whether or not any filters are registered.
+
+The arguments of a navigation field are usually applied inside the query that loads its parent, and then the rule runs once, before that query, rather than once per parent. Its context is then built for the field, with the field's definition, arguments, user, user context and request services, but no `Source`, `Parent`, `Path` or `ExecutionContext`.
 
 To allow every path, as before this check, pass `(_, _) => null`.
 
