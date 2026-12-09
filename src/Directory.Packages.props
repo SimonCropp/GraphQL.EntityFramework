@@ -5,7 +5,7 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageVersion Include="BenchmarkDotNet" Version="0.15.8" />
-    <PackageVersion Include="BlazorQL" Version="2.0.1" />
+    <PackageVersion Include="BlazorQL" Version="2.0.2" />
     <PackageVersion Include="EfLocalDb" Version="28.1.1" />
     <PackageVersion Include="EfOrderBy" Version="2.0.3" />
     <PackageVersion Include="GraphQL" Version="8.8.5" />
@@ -21,12 +21,12 @@
     <PackageVersion Include="Microsoft.Data.SqlClient" Version="8.0.0" />
     <PackageVersion Include="Microsoft.EntityFrameworkCore" Version="11.0.1" />
     <PackageVersion Include="Microsoft.EntityFrameworkCore.InMemory" Version="11.0.1" />
-    <PackageVersion Include="Microsoft.EntityFrameworkCore.Relational" Version="11.0.0" />
-    <PackageVersion Include="Microsoft.EntityFrameworkCore.SqlServer" Version="11.0.0" />
+    <PackageVersion Include="Microsoft.EntityFrameworkCore.Relational" Version="11.0.1" />
+    <PackageVersion Include="Microsoft.EntityFrameworkCore.SqlServer" Version="11.0.1" />
     <PackageVersion Include="Polyfill" Version="12.0.0" />
     <PackageVersion Include="ProjectDefaults" Version="1.0.194" />
     <PackageVersion Include="Sbom" Version="1.0.0" />
-    <PackageVersion Include="System.Text.Encodings.Web" Version="11.0.0" />
+    <PackageVersion Include="System.Text.Encodings.Web" Version="11.0.1" />
     <PackageVersion Include="Verify.EntityFramework" Version="17.0.1" />
     <PackageVersion Include="Verify.GraphQL" Version="0.1.1" />
     <PackageVersion Include="Verify.SqlServer" Version="12.6.0" />
@@ -37,6 +37,6 @@
     <PackageVersion Include="EmptyFiles" Version="8.20.1" />
     <PackageVersion Include="SimpleInfoName" Version="3.2.1" />
     <PackageVersion Include="Verify" Version="33.9.0" />
-    <PackageVersion Include="System.Security.Cryptography.Pkcs" Version="11.0.0" />
+    <PackageVersion Include="System.Security.Cryptography.Pkcs" Version="11.0.1" />
   </ItemGroup>
 </Project>

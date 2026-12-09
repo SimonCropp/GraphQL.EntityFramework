@@ -1,23 +1,15 @@
-class BatchFilterEntry<TDbContext, TEntity, TProjection> :
-    IBatchFilterEntry<TDbContext>
+class BatchFilterEntry<TDbContext, TEntity, TProjection>(
+    Filters<TDbContext>.BatchFilter<TProjection> filter,
+    Expression<Func<TEntity, TProjection>> projection) :
+        IBatchFilterEntry<TDbContext>
     where TDbContext : DbContext
     where TEntity : class
 {
-    Filters<TDbContext>.BatchFilter<TProjection> filter;
-    Func<TEntity, TProjection> compiledProjection;
+    Func<TEntity, TProjection> compiledProjection = projection.Compile();
 
     // A batch filter loads what a per item filter on the same projection loads, so the
     // requirements come from one of those rather than a second copy of that logic
-    FilterEntry<TDbContext, TEntity, TProjection> requirements;
-
-    public BatchFilterEntry(
-        Filters<TDbContext>.BatchFilter<TProjection> filter,
-        Expression<Func<TEntity, TProjection>> projection)
-    {
-        this.filter = filter;
-        compiledProjection = projection.Compile();
-        requirements = new((_, _, _, _) => Task.FromResult(true), projection);
-    }
+    FilterEntry<TDbContext, TEntity, TProjection> requirements = new((_, _, _, _) => Task.FromResult(true), projection);
 
     public FieldProjectionInfo AddRequirements(
         FieldProjectionInfo projection,
