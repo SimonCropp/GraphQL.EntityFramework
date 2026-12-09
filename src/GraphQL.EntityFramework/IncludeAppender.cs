@@ -61,6 +61,11 @@
 
         var projection = GetProjectionInfo(context, type, navigationProperties, keys, fks);
 
+        if (filters is { ChecksPaths: true })
+        {
+            CheckNavigationArguments(filters, projection);
+        }
+
         if (filters is { HasFilters: true })
         {
             projection = MergeFilterFieldsIntoProjection(projection, filters, type);
@@ -934,6 +939,48 @@
     /// convert them the same way the resolver would. Only fields carrying the library's where
     /// argument qualify, so a user defined argument of the same name is left alone.
     /// </summary>
+    /// <summary>
+    /// The where and orderBy of a navigation field in the projection run inside this query, before
+    /// the field's resolver, so their paths are checked here, each with the field's own context.
+    /// </summary>
+    void CheckNavigationArguments<TDbContext>(Filters<TDbContext> filters, FieldProjectionInfo projection)
+        where TDbContext : DbContext
+    {
+        if (projection.Navigations is not null)
+        {
+            CheckNavigationArguments(filters, projection.Navigations.Values);
+        }
+
+        if (projection.DerivedNavigations is not null)
+        {
+            foreach (var derived in projection.DerivedNavigations.Values)
+            {
+                CheckNavigationArguments(filters, derived.Values);
+            }
+        }
+    }
+
+    void CheckNavigationArguments<TDbContext>(Filters<TDbContext> filters, IEnumerable<NavigationProjectionInfo> navigations)
+        where TDbContext : DbContext
+    {
+        foreach (var navigation in navigations)
+        {
+            if (navigation.Arguments is { } arguments)
+            {
+                ArgumentGuard.Check(
+                    arguments.Context,
+                    filters,
+                    model,
+                    keyNames,
+                    navigation.EntityType,
+                    arguments.Wheres,
+                    arguments.OrderBys);
+            }
+
+            CheckNavigationArguments(filters, navigation.Projection);
+        }
+    }
+
     static NavigationArguments? ReadArguments(
         GraphQLField field,
         FieldType fieldType,
@@ -964,6 +1011,7 @@
             Variables = context.Variables,
             Errors = context.Errors,
             UserContext = context.UserContext,
+            User = context.User,
             RequestServices = context.RequestServices,
             CancellationToken = context.CancellationToken
         };
@@ -979,7 +1027,7 @@
             return null;
         }
 
-        return new(field, wheres, orderBys, ids);
+        return new(field, wheres, orderBys, ids, fieldContext);
     }
 
     static bool TryFindNavigation(

@@ -1,0 +1,1 @@
+﻿The orderBy path Parent.Property is not permitted. FilterParentEntity has a filter, so an orderBy can not use it.

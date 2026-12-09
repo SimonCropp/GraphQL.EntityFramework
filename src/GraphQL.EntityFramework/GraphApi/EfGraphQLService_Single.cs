@@ -146,6 +146,7 @@ partial class EfGraphQLService<TDbContext>
                 async context =>
                 {
                     var fieldContext = BuildContext(context);
+                    ArgumentGuard.Check(context, fieldContext.Filters, Model, keyNames, typeof(TReturn));
 
                     var task = resolve(fieldContext);
                     if (task == null)

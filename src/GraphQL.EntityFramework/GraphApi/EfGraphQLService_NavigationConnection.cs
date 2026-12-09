@@ -69,6 +69,12 @@ partial class EfGraphQLService<TDbContext>
             if (ArgumentReader.HasArguments(context))
             {
                 var applied = ReferenceEquals(enumerable, projected) && PushDown.IsApplied(context);
+                // Applied arguments were checked with the parent's query
+                if (!applied)
+                {
+                    ArgumentGuard.Check(context, filters, Model, keyNames, typeof(TReturn));
+                }
+
                 enumerable = enumerable.ApplyGraphQlArguments(names, context, omitQueryArguments, applied);
             }
 

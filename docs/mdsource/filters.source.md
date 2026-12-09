@@ -120,6 +120,39 @@ Filters can project through navigation properties to access related entity data:
 snippet: navigation-property-filter
 
 
+## Where and OrderBy Paths
+
+Filters run after the rows are loaded. They remove the rows a user can not read, but a `where` or `orderBy` argument is applied in the query, before them, so it can reach rows the filters would remove. Whether a row comes back then answers a question about those rows. For example, with a filter that hides some children, the following lists the parents that have a hidden child whose name starts with "A", and can be narrowed one letter at a time:
+
+```graphql
+{
+  parents(where: { children: { any: { name: { startsWith: "A" } } } }) {
+    id
+  }
+}
+```
+
+So the paths of a field's `where` and `orderBy` are checked before they are applied:
+
+ * A path on the entity the field returns is allowed, since its own rows are filtered afterwards.
+ * Once a path reaches, through a navigation, an entity a filter applies to (a filter on the entity, a base type or a derived type), a `where` can only compare that entity's key, and an `orderBy` can not use it.
+
+A refused path fails the query with an error naming the path. Values given inline and through variables are checked the same way, and so are the arguments of a navigation field, before the query that applies them runs.
+
+Matching by key lets a query find the rows related to an entity whose key the caller already has, and only tells them whether that entity is the one related. A quantifier on a filtered collection still tells them whether related rows exist.
+
+
+### Custom Rule
+
+`CheckArgumentPaths` replaces the default rule. It is passed the field's context and each path, and returns null to allow the path or the message of the error that refuses it:
+
+snippet: argument-path-check
+
+A `where` gives one path per comparison: the path of a comparison inside a collection quantifier starts with the collection, and a quantifier with nothing inside it, or an `isNull`, ends at the navigation. Each `ArgumentPathStep` has the type the member is on, its type, and whether it is a navigation, a collection or the key. The rule runs for every path of a field with a `where` or `orderBy`, whether or not any filters are registered.
+
+To allow every path, as before this check, pass `(_, _) => null`.
+
+
 ## Boolean Expression Shorthand
 
 For boolean properties, a simplified syntax is available where only the filter expression is needed:
