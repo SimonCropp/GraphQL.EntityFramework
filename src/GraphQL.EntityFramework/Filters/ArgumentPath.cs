@@ -20,7 +20,10 @@ public enum ArgumentKind
 /// </param>
 /// <param name="IsNavigation">Whether the member is a reference navigation, complex property or collection, rather than a scalar.</param>
 /// <param name="IsCollection">Whether the member is a collection navigation.</param>
-/// <param name="IsKey">Whether the member is the key of <paramref name="Declaring"/>.</param>
+/// <param name="IsKey">
+/// Whether the member is the whole key of <paramref name="Declaring"/>. False for one property of
+/// a composite key, since comparing it matches every entity that shares that part.
+/// </param>
 public record ArgumentPathStep(
     Type Declaring,
     string Name,
@@ -36,9 +39,16 @@ public record ArgumentPathStep(
 /// quantifier starts with the collection, and a quantifier with nothing inside it, or an
 /// <c>isNull</c>, ends at the navigation.
 /// </summary>
-public class ArgumentPath(ArgumentKind kind, Type entity, IReadOnlyList<ArgumentPathStep> steps)
+public class ArgumentPath(ArgumentKind kind, Type entity, IReadOnlyList<ArgumentPathStep> steps, Comparison? comparison)
 {
     public ArgumentKind Kind { get; } = kind;
+
+    /// <summary>
+    /// The comparison a where path ends in, such as <see cref="GraphQL.EntityFramework.Comparison.GreaterThan"/>. An
+    /// <c>isNull</c> is <see cref="GraphQL.EntityFramework.Comparison.Equal"/> or <see cref="GraphQL.EntityFramework.Comparison.NotEqual"/>, against
+    /// null. Null for an orderBy, and for a quantifier with nothing inside it.
+    /// </summary>
+    public Comparison? Comparison { get; } = comparison;
 
     /// <summary>
     /// The entity type the field returns, which the path starts from.

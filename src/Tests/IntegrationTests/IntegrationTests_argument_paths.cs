@@ -88,6 +88,41 @@ public partial class IntegrationTests
     }
 
     [Test]
+    public async Task Argument_path_to_key_of_filtered_collection_with_in_is_allowed()
+    {
+        var entities = ArgumentPathEntities();
+        var child = (FilterChildEntity) entities[2];
+        var query =
+            $$"""
+              {
+                parentEntitiesFiltered(where: { children: { any: { id: { in: ["{{child.Id}}"] } } } }) {
+                  property
+                }
+              }
+              """;
+
+        await using var database = await sqlInstance.Build();
+        await RunQuery(database, query, null, ChildFilters(), false, entities);
+    }
+
+    // Without the check, narrowing the range finds the key of the child the filter hides
+    [Test]
+    public async Task Argument_path_range_on_key_of_filtered_collection_is_refused()
+    {
+        var query =
+            """
+            {
+              parentEntitiesFiltered(where: { children: { any: { id: { greaterThan: "00000000-0000-0000-0000-000000000000" } } } }) {
+                property
+              }
+            }
+            """;
+
+        await using var database = await sqlInstance.Build();
+        await RunQuery(database, query, null, ChildFilters(), false, ArgumentPathEntities());
+    }
+
+    [Test]
     public async Task Argument_path_into_filtered_reference_is_refused()
     {
         var query =

@@ -54,7 +54,7 @@ static class ArgumentGuard
         {
             var steps = new List<ArgumentPathStep>();
             walker.Append(steps, entity, orderBy.Path);
-            walker.Check(ArgumentKind.OrderBy, steps);
+            walker.Check(ArgumentKind.OrderBy, steps, null);
         }
     }
 
@@ -86,10 +86,16 @@ static class ArgumentGuard
 
             var steps = new List<ArgumentPathStep>(prefix);
             var reached = Append(steps, type, expression.Path);
-            if (expression.Quantifier is null ||
-                expression.GroupedExpressions is not { Length: > 0 } items)
+            if (expression.Quantifier is null)
             {
-                Check(ArgumentKind.Where, steps);
+                Check(ArgumentKind.Where, steps, expression.Comparison);
+                return;
+            }
+
+            if (expression.GroupedExpressions is not { Length: > 0 } items)
+            {
+                // A quantifier with nothing inside it compares nothing
+                Check(ArgumentKind.Where, steps, null);
                 return;
             }
 
@@ -117,8 +123,11 @@ static class ArgumentGuard
                 // refused rather than let through unchecked
                 var member = EntityShape.Find(model, current, name) ??
                              throw new ExecutionError($"Unknown member {name} of {current.Name}.");
+                // One property of a composite key is not the key: comparing it matches every
+                // entity that shares that part
                 var isKey = keyNames.TryGetValue(current, out var keys) &&
-                            keys.Contains(name);
+                            keys is [var key] &&
+                            key == name;
                 steps.Add(new(
                     current,
                     name,
@@ -132,9 +141,9 @@ static class ArgumentGuard
             return current;
         }
 
-        public void Check(ArgumentKind kind, List<ArgumentPathStep> steps)
+        public void Check(ArgumentKind kind, List<ArgumentPathStep> steps, Comparison? comparison)
         {
-            var message = filters.CheckPath(context, new(kind, entity, steps));
+            var message = filters.CheckPath(context, new(kind, entity, steps, comparison));
             if (message is not null)
             {
                 throw new ExecutionError(message);

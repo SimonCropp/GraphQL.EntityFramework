@@ -353,11 +353,11 @@ Filters run after the rows are loaded. They remove the rows a user can not read,
 So the paths of a field's `where` and `orderBy` are checked before they are applied:
 
  * A path on the entity the field returns is allowed, since its own rows are filtered afterwards.
- * Once a path reaches, through a navigation, an entity a filter applies to (a filter on the entity, a base type or a derived type), a `where` can only compare that entity's key, and an `orderBy` can not use it.
+ * Once a path reaches, through a navigation, an entity a filter applies to (a filter on the entity, a base type or a derived type), a `where` can only compare that entity's key, with `equal`, `notEqual` or `in`, and an `orderBy` can not use it.
 
 A refused path fails the query with an error naming the path. Values given inline and through variables are checked the same way, and so are the arguments of a navigation field, before the query that applies them runs.
 
-Matching by key lets a query find the rows related to an entity whose key the caller already has, and only tells them whether that entity is the one related. A quantifier on a filtered collection still tells them whether related rows exist.
+Matching by key lets a query find the rows related to an entity whose key the caller already has, and only tells them whether that entity is the one related. A range or string comparison on the key, such as `greaterThan` or `startsWith`, would find keys the caller does not have, so it is refused. An entity with a composite key can not be matched by one part of it, since that part matches every entity that shares it. A quantifier on a filtered collection still tells them whether related rows exist. Where keys can be guessed, such as sequential integers, a caller can still try them one at a time, or many at once with `in`; a custom rule can refuse those.
 
 
 ### Custom Rule
@@ -389,7 +389,7 @@ EfGraphQLConventions.RegisterInContainer<MyDbContext>(
 <sup><a href='/src/Snippets/GlobalFilterSnippets.cs#L258-L279' title='Snippet source file'>snippet source</a> | <a href='#snippet-argument-path-check' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
-A `where` gives one path per comparison: the path of a comparison inside a collection quantifier starts with the collection, and a quantifier with nothing inside it, or an `isNull`, ends at the navigation. Each `ArgumentPathStep` has the type the member is on, its type, and whether it is a navigation, a collection or the key. The rule runs for every path of a field with a `where` or `orderBy`, whether or not any filters are registered.
+A `where` gives one path per comparison: the path of a comparison inside a collection quantifier starts with the collection, and a quantifier with nothing inside it, or an `isNull`, ends at the navigation. `ArgumentPath.Comparison` is the comparison the path ends in, null for an `orderBy` and for a quantifier with nothing inside it. Each `ArgumentPathStep` has the type the member is on, its type, and whether it is a navigation, a collection or the key (one property of a composite key is not the key). The rule runs for every path of a field with a `where` or `orderBy`, whether or not any filters are registered.
 
 To allow every path, as before this check, pass `(_, _) => null`.
 
