@@ -122,6 +122,15 @@
                 resolve: _ => _.DbContext.FilterParentEntities.OrderBy(_ => _.Property))
             .PageSize(10);
 
+        // Loads the parents without the projection, so the arguments of a navigation field are
+        // applied, and checked, by that field's own resolver
+        Field<ListGraphType<FilterParentGraphType>>("parentEntitiesFilteredWithoutProjection")
+            .ResolveAsync(async _ =>
+                await ResolveDbContext(_).FilterParentEntities
+                    .Include(_ => _.Children)
+                    .OrderBy(_ => _.Property)
+                    .ToListAsync());
+
         AddQueryField(
             name: "simpleTypeFilterEntities",
             resolve: _ => _.DbContext.SimpleTypeFilterEntities);

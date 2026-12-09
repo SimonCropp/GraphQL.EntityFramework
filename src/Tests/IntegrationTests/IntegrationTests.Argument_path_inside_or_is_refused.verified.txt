@@ -1,0 +1,1 @@
+﻿The where path Children.Property is not permitted. FilterChildEntity has a filter, so a where can only compare its key.

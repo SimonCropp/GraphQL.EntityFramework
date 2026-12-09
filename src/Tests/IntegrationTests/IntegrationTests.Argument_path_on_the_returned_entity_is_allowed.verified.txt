@@ -1,0 +1,26 @@
+﻿{
+  target: {
+    Data: {
+      parentEntitiesFiltered: [
+        {
+          property: Value1
+        }
+      ]
+    }
+  },
+  sql: {
+    Text:
+select   f.Id,
+         f.Property
+from     FilterParentEntities as f
+where    f.Property = @p
+order by f.Property desc,
+    Parameters: {
+      @p: {
+        Value: Value1,
+        Size: 4000,
+        IsNullable: true
+      }
+    }
+  }
+}

@@ -61,6 +61,12 @@ partial class EfGraphQLService<TDbContext>
                 // The collection arrives with ids, where and orderBy already applied when the parent
                 // was loaded through a projection and the resolver returned that collection as is
                 var applied = ReferenceEquals(result, projected) && PushDown.IsApplied(context);
+                // Applied arguments were checked with the parent's query
+                if (!applied)
+                {
+                    ArgumentGuard.Check(context, filters, Model, keyNames, typeof(TReturn));
+                }
+
                 result = result.ApplyGraphQlArguments(names, context, omitQueryArguments, applied);
             }
 

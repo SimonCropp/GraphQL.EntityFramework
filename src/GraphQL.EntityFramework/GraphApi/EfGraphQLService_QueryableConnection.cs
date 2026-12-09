@@ -64,6 +64,7 @@ partial class EfGraphQLService<TDbContext>
             builder.ResolveAsync(async context =>
             {
                 var fieldContext = BuildContext(context);
+                ArgumentGuard.Check(context, fieldContext.Filters, Model, keyNames, typeof(TReturn));
 
                 // A null query is an empty connection: total count zero, no edges, page info
                 // present. This returned a Connection of the wrong type with every member null.

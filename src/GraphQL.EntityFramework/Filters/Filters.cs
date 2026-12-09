@@ -209,6 +209,104 @@ public class Filters<TDbContext>
     /// </summary>
     internal bool HasFilters => entries.Count > 0;
 
+    ArgumentPathCheck? argumentPathCheck;
+
+    /// <summary>
+    /// Replace the rule for the paths a where or orderBy argument may follow from the entity a
+    /// field returns. Filters run after the rows are loaded, so they remove the rows a user can not
+    /// read, but not what a where or orderBy reached from the rows they can: whether a row comes
+    /// back answers a question about the entities the argument reached, such as parents filtered
+    /// on a property of children the user can not read. By default, once a path reaches, through a
+    /// navigation, an entity a filter applies to, a where can only compare that entity's key with
+    /// equal, notEqual or in, and an orderBy can not use it. Pass <c>(_, _) => null</c> to allow
+    /// every path.
+    /// </summary>
+    public void CheckArgumentPaths(ArgumentPathCheck check) =>
+        argumentPathCheck = check;
+
+    /// <summary>
+    /// Whether a field's where and orderBy need checking: there is a rule of the caller's, or a
+    /// filter for the default rule to protect.
+    /// </summary>
+    internal bool ChecksPaths => argumentPathCheck is not null || HasFilters;
+
+    internal string? CheckPath(IResolveFieldContext context, ArgumentPath path)
+    {
+        if (argumentPathCheck is not null)
+        {
+            return argumentPathCheck(context, path);
+        }
+
+        return DefaultCheckPath(path);
+    }
+
+    /// <summary>
+    /// The entity the field returns has its own rows filtered afterwards, so a path on it is fine.
+    /// Matching an entity a filter applies to by its key only tells the caller whether the entity
+    /// whose key they already have is the one related. A range or a string comparison on the key
+    /// would find keys they do not have, and a part of a composite key matches every entity that
+    /// shares it, so only equality on the whole key is allowed.
+    /// </summary>
+    string? DefaultCheckPath(ArgumentPath path)
+    {
+        var steps = path.Steps;
+        Type? filtered = null;
+        for (var index = 0; index < steps.Count; index++)
+        {
+            var step = steps[index];
+            if (filtered is not null)
+            {
+                if (path.Kind == ArgumentKind.Where &&
+                    step.IsKey &&
+                    index == steps.Count - 1)
+                {
+                    if (IsEquality(path.Comparison))
+                    {
+                        return null;
+                    }
+
+                    return RefusedComparison(path, filtered);
+                }
+
+                return Refused(path, filtered);
+            }
+
+            if (step.IsNavigation &&
+                GetFiltersForHierarchy(step.Type).Count > 0)
+            {
+                filtered = step.Type;
+            }
+        }
+
+        return null;
+    }
+
+    static string Refused(ArgumentPath path, Type filtered)
+    {
+        if (path.Kind == ArgumentKind.Where)
+        {
+            return $"The where path {path} is not permitted. {filtered.Name} has a filter, so a where can only compare its key.";
+        }
+
+        return $"The orderBy path {path} is not permitted. {filtered.Name} has a filter, so an orderBy can not use it.";
+    }
+
+    static bool IsEquality(Comparison? comparison) =>
+        comparison is Comparison.Equal or Comparison.NotEqual or Comparison.In or Comparison.NotIn;
+
+    static string RefusedComparison(ArgumentPath path, Type filtered)
+    {
+        if (path.Comparison is not { } comparison)
+        {
+            return Refused(path, filtered);
+        }
+
+        // The name the where input type gives the comparison, such as greaterThan
+        var name = comparison.ToString();
+        name = char.ToLowerInvariant(name[0]) + name[1..];
+        return $"The where path {path} is not permitted with {name}. {filtered.Name} has a filter, so its key can only be compared with equal, notEqual or in.";
+    }
+
     /// <summary>
     /// Without an execution to share, batch filters run once over <paramref name="result"/>.
     /// </summary>

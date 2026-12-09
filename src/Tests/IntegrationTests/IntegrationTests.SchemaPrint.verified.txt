@@ -85,6 +85,7 @@
     where: FilterParentEntityWhere,
     orderBy: [FilterParentEntityOrderBy!],
     ids: [ID!]): FilterParentConnection!
+  parentEntitiesFilteredWithoutProjection: [FilterParent]
   simpleTypeFilterEntities(id: ID, ids: [ID!], where: SimpleTypeFilterEntityWhere, orderBy: [SimpleTypeFilterEntityOrderBy!], skip: Int, take: Int): [SimpleTypeFilter!]!
   parentEntity(id: ID, ids: [ID!], where: ParentEntityWhere): Parent!
   parentEntityFirst(id: ID, ids: [ID!], where: ParentEntityWhere): Parent!

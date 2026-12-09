@@ -253,6 +253,32 @@ public class GlobalFilterSnippets
         #endregion
     }
 
+    public static void CheckArgumentPaths(ServiceCollection services)
+    {
+        #region argument-path-check
+
+        var filters = new Filters<MyDbContext>();
+        filters.For<Order>().Add(
+            projection: _ => _.Customer.IsActive,
+            filter: (_, _, _, isActive) => isActive);
+        // Only users in the Orders role can filter or order by an order reached through a navigation
+        filters.CheckArgumentPaths((context, path) =>
+        {
+            if (!path.Steps.Any(_ => _.IsNavigation && _.Type == typeof(Order)) ||
+                context.User?.IsInRole("Orders") == true)
+            {
+                return null;
+            }
+
+            return $"Filtering or ordering by {path} needs the Orders role.";
+        });
+        EfGraphQLConventions.RegisterInContainer<MyDbContext>(
+            services,
+            resolveFilters: _ => filters);
+
+        #endregion
+    }
+
     public static void AddBooleanExpressionFilter(ServiceCollection services)
     {
         #region boolean-expression-filter

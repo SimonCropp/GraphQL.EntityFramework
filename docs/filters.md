@@ -338,6 +338,68 @@ EfGraphQLConventions.RegisterInContainer<MyDbContext>(
 <!-- endSnippet -->
 
 
+## Where and OrderBy Paths
+
+Filters run after the rows are loaded. They remove the rows a user can not read, but a `where` or `orderBy` argument is applied in the query, before them, so it can reach rows the filters would remove. Whether a row comes back then answers a question about those rows. For example, with a filter that hides some children, the following lists the parents that have a hidden child whose name starts with "A", and can be narrowed one letter at a time:
+
+```graphql
+{
+  parents(where: { children: { any: { name: { startsWith: "A" } } } }) {
+    id
+  }
+}
+```
+
+So the paths of a field's `where` and `orderBy` are checked before they are applied:
+
+ * A path on the entity the field returns is allowed, since its own rows are filtered afterwards.
+ * Once a path reaches, through a navigation, an entity a filter applies to (a filter on the entity, a base type or a derived type), a `where` can only compare that entity's key, with `equal`, `notEqual` or `in`, and an `orderBy` can not use it.
+
+A connection's `totalCount`, and the rows `skip`, `take` and paging count past, are counted in the query, before the filters run. So even a path on the entity the field returns can tell a caller how many hidden rows match it, such as through a `totalCount` that is higher than the rows they can see.
+
+A refused path fails the query with an error naming the path. Values given inline and through variables are checked the same way, and so are the arguments of a navigation field, before the query that applies them runs.
+
+The check is made by the fields the library adds. A custom resolver that calls `ApplyGraphQlArguments` applies the arguments without it.
+
+Matching by key lets a query find the rows related to an entity whose key the caller already has, and only tells them whether that entity is the one related. A range or string comparison on the key, such as `greaterThan` or `startsWith`, would find keys the caller does not have, so it is refused. An entity with a composite key can not be matched by one part of it, since that part matches every entity that shares it. A quantifier on a filtered collection still tells them whether related rows exist. Where keys can be guessed, such as sequential integers, a caller can still try them one at a time, or many at once with `in`; a custom rule can refuse those.
+
+
+### Custom Rule
+
+`CheckArgumentPaths` replaces the default rule. It is passed the field's context and each path, and returns null to allow the path or the message of the error that refuses it:
+
+<!-- snippet: argument-path-check -->
+<a id='snippet-argument-path-check'></a>
+```cs
+var filters = new Filters<MyDbContext>();
+filters.For<Order>().Add(
+    projection: _ => _.Customer.IsActive,
+    filter: (_, _, _, isActive) => isActive);
+// Only users in the Orders role can filter or order by an order reached through a navigation
+filters.CheckArgumentPaths((context, path) =>
+{
+    if (!path.Steps.Any(_ => _.IsNavigation && _.Type == typeof(Order)) ||
+        context.User?.IsInRole("Orders") == true)
+    {
+        return null;
+    }
+
+    return $"Filtering or ordering by {path} needs the Orders role.";
+});
+EfGraphQLConventions.RegisterInContainer<MyDbContext>(
+    services,
+    resolveFilters: _ => filters);
+```
+<sup><a href='/src/Snippets/GlobalFilterSnippets.cs#L258-L279' title='Snippet source file'>snippet source</a> | <a href='#snippet-argument-path-check' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+A `where` gives one path per comparison: the path of a comparison inside a collection quantifier starts with the collection, and a quantifier with nothing inside it, or an `isNull`, ends at the navigation. `ArgumentPath.Comparison` is the comparison the path ends in, null for an `orderBy` and for a quantifier with nothing inside it. Each `ArgumentPathStep` has the type the member is on, its type, and whether it is a navigation, a collection or the key (one property of a composite key is not the key). The rule runs for every path of a field with a `where` or `orderBy`, whether or not any filters are registered.
+
+The arguments of a navigation field are usually applied inside the query that loads its parent, and then the rule runs once, before that query, rather than once per parent. Its context is then built for the field, with the field's definition, arguments, user, user context and request services, but no `Source`, `Parent`, `Path` or `ExecutionContext`.
+
+To allow every path, as before this check, pass `(_, _) => null`.
+
+
 ## Boolean Expression Shorthand
 
 For boolean properties, a simplified syntax is available where only the filter expression is needed:
@@ -359,7 +421,7 @@ EfGraphQLConventions.RegisterInContainer<MyDbContext>(
     services,
     resolveFilters: _ => filters);
 ```
-<sup><a href='/src/Snippets/GlobalFilterSnippets.cs#L258-L274' title='Snippet source file'>snippet source</a> | <a href='#snippet-boolean-expression-filter' title='Start of snippet'>anchor</a></sup>
+<sup><a href='/src/Snippets/GlobalFilterSnippets.cs#L284-L300' title='Snippet source file'>snippet source</a> | <a href='#snippet-boolean-expression-filter' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 This shorthand is useful when:
@@ -393,7 +455,7 @@ EfGraphQLConventions.RegisterInContainer<MyDbContext>(
     services,
     resolveFilters: _ => filters);
 ```
-<sup><a href='/src/Snippets/GlobalFilterSnippets.cs#L279-L296' title='Snippet source file'>snippet source</a> | <a href='#snippet-filter-without-projection' title='Start of snippet'>anchor</a></sup>
+<sup><a href='/src/Snippets/GlobalFilterSnippets.cs#L305-L322' title='Snippet source file'>snippet source</a> | <a href='#snippet-filter-without-projection' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 This overload is useful when:
@@ -433,7 +495,7 @@ EfGraphQLConventions.RegisterInContainer<MyDbContext>(
     services,
     resolveFilters: _ => filters);
 ```
-<sup><a href='/src/Snippets/GlobalFilterSnippets.cs#L301-L324' title='Snippet source file'>snippet source</a> | <a href='#snippet-async-filter-without-projection' title='Start of snippet'>anchor</a></sup>
+<sup><a href='/src/Snippets/GlobalFilterSnippets.cs#L327-L350' title='Snippet source file'>snippet source</a> | <a href='#snippet-async-filter-without-projection' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 This is useful when:
@@ -458,7 +520,7 @@ public class Accommodation
     public int Capacity { get; set; }
 }
 ```
-<sup><a href='/src/Snippets/GlobalFilterSnippets.cs#L327-L337' title='Snippet source file'>snippet source</a> | <a href='#snippet-simplified-filter-api' title='Start of snippet'>anchor</a></sup>
+<sup><a href='/src/Snippets/GlobalFilterSnippets.cs#L353-L363' title='Snippet source file'>snippet source</a> | <a href='#snippet-simplified-filter-api' title='Start of snippet'>anchor</a></sup>
 <a id='snippet-simplified-filter-api-1'></a>
 ```cs
 var filters = new Filters<MyDbContext>();
@@ -505,7 +567,7 @@ EfGraphQLConventions.RegisterInContainer<MyDbContext>(
     services,
     resolveFilters: _ => filters);
 ```
-<sup><a href='/src/Snippets/GlobalFilterSnippets.cs#L341-L387' title='Snippet source file'>snippet source</a> | <a href='#snippet-simplified-filter-api-1' title='Start of snippet'>anchor</a></sup>
+<sup><a href='/src/Snippets/GlobalFilterSnippets.cs#L367-L413' title='Snippet source file'>snippet source</a> | <a href='#snippet-simplified-filter-api-1' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 ### When to Use the Simplified API

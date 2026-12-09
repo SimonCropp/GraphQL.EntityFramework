@@ -1,0 +1,1 @@
+﻿The where path Children.Id is not permitted with greaterThan. FilterChildEntity has a filter, so its key can only be compared with equal, notEqual or in.

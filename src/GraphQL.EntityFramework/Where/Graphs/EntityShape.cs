@@ -61,6 +61,34 @@ static class EntityShape
         return FromClr(type);
     }
 
+    /// <summary>
+    /// The member of <paramref name="type"/> named <paramref name="name"/>, as the where and orderBy
+    /// input types built from <paramref name="model"/> expose it. Cached per type, since the paths of
+    /// a navigation field's arguments are checked for every parent row.
+    /// </summary>
+    public static EntityMember? Find(IModel model, Type type, string name) =>
+        membersByName
+            .GetOrAdd((model, type), static key => ReadByName(key.Model, key.Type))
+            .GetValueOrDefault(name);
+
+    static ConcurrentDictionary<(IModel Model, Type Type), FrozenDictionary<string, EntityMember>> membersByName = new();
+
+    static FrozenDictionary<string, EntityMember> ReadByName(IModel model, Type type)
+    {
+        var typeBase = FindTypeBase(model, type);
+        IReadOnlyList<EntityMember> members;
+        if (typeBase is null)
+        {
+            members = FromClr(type);
+        }
+        else
+        {
+            members = FromModel(typeBase);
+        }
+
+        return members.ToFrozenDictionary(_ => _.Name);
+    }
+
     static ITypeBase? FindTypeBase(IModel model, Type type)
     {
         // FindEntityType returns null for a shared type, such as an owned type used by two owners
