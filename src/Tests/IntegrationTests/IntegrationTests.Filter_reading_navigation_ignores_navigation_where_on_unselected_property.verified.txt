@@ -1,0 +1,35 @@
+﻿{
+  target: {
+    Data: {
+      parentEntities: [
+        {
+          property: PublicParent,
+          children: [
+            {
+              property: Other
+            },
+            {
+              property: Expired
+            }
+          ]
+        }
+      ]
+    }
+  },
+  sql: {
+    Text:
+select   p.Id,
+         c.Id,
+         c.Nullable,
+         c.ParentId,
+         c.Property,
+         p.Property
+from     ParentEntities as p
+         left outer join
+         ChildEntities as c
+         on p.Id = c.ParentId
+order by p.Property,
+         p.Id,
+         c.Property
+  }
+}

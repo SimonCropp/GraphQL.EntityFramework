@@ -1,0 +1,63 @@
+﻿{
+  target: {
+    Data: {
+      childEntities: [
+        {
+          property: Expired,
+          parent: {
+            property: PublicParent,
+            children: [
+              {
+                property: Expired
+              },
+              {
+                property: Other
+              }
+            ]
+          }
+        },
+        {
+          property: Other,
+          parent: {
+            property: PublicParent,
+            children: [
+              {
+                property: Expired
+              },
+              {
+                property: Other
+              }
+            ]
+          }
+        },
+        {
+          property: Restricted,
+          parent: null
+        }
+      ]
+    }
+  },
+  sql: {
+    Text:
+select   c.Id,
+         case when p.Id is null then cast (1 as bit) else cast (0 as bit) end,
+         c0.Id,
+         c0.Nullable,
+         c0.ParentId,
+         c0.Property,
+         p.Id,
+         p.Property,
+         c.ParentId,
+         c.Property
+from     ChildEntities as c
+         left outer join
+         ParentEntities as p
+         on c.ParentId = p.Id
+         left outer join
+         ChildEntities as c0
+         on p.Id = c0.ParentId
+order by c.Property,
+         c.Id,
+         c0.Property
+  }
+}

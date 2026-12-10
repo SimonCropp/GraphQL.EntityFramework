@@ -337,6 +337,8 @@ EfGraphQLConventions.RegisterInContainer<MyDbContext>(
 <sup><a href='/src/Snippets/GlobalFilterSnippets.cs#L243-L253' title='Snippet source file'>snippet source</a> | <a href='#snippet-navigation-property-filter' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
+A filter that reads a collection sees every row of it, even when the query also selects that collection through a navigation field with `ids`, `where`, or `orderBy`. Those arguments are otherwise applied in the query that loads the collection, which would leave the filter only the rows they kept, so a client could hide the rows that make the filter exclude an entity. When a filter reads the collection, it is loaded whole, with every column, and the field applies its arguments in memory.
+
 
 ## Where and OrderBy Paths
 

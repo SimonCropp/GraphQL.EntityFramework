@@ -38,10 +38,19 @@
         HashSet<string>? mergedScalars = null;
         Dictionary<string, HashSet<string>>? navRequirements = null;
         HashSet<string>? wholeNavigations = null;
+        HashSet<string>? argumentNavigations = null;
 
         foreach (var field in requiredPropertyNames)
         {
             var dotIndex = field.IndexOf('.');
+
+            var rootName = dotIndex < 0 ? field : field[..dotIndex];
+            if (HasArguments(projection, rootName))
+            {
+                argumentNavigations ??= [with(StringComparer.OrdinalIgnoreCase)];
+                argumentNavigations.Add(rootName);
+            }
+
             if (dotIndex < 0)
             {
                 if (FindNavigation(navigationProperties, field) != null)
@@ -94,7 +103,7 @@
             props.Add(navProperty);
         }
 
-        if (mergedScalars is null && navRequirements is null && wholeNavigations is null)
+        if (mergedScalars is null && navRequirements is null && wholeNavigations is null && argumentNavigations is null)
         {
             return projection;
         }
@@ -140,11 +149,112 @@
             }
         }
 
+        var derivedNavigations = projection.DerivedNavigations;
+        if (argumentNavigations is not null)
+        {
+            mergedNavigations = WithoutArguments(mergedNavigations, argumentNavigations);
+            derivedNavigations = WithoutArguments(derivedNavigations, argumentNavigations);
+        }
+
         return projection with
         {
             ScalarFields = mergedScalars ?? projection.ScalarFields,
-            Navigations = mergedNavigations
+            Navigations = mergedNavigations,
+            DerivedNavigations = derivedNavigations
         };
+    }
+
+    // The ids and where of a navigation field run inside the collection subquery, before the
+    // filters. A filter reading that collection then saw only the rows the client's arguments
+    // kept, so a client could empty the collection a filter inspects and make it admit an entity
+    // it withholds. Such a navigation loses its arguments, as one selected twice with different
+    // arguments does, so the filter sees every row and the field's resolver applies them in
+    // memory. It is also loaded whole, so a where or orderBy on a column the query did not
+    // select still has that column to read.
+    static bool HasArguments(FieldProjectionInfo projection, string navName)
+    {
+        if (projection.Navigations is not null &&
+            projection.Navigations.TryGetValue(navName, out var navigation) &&
+            navigation.Arguments is not null)
+        {
+            return true;
+        }
+
+        if (projection.DerivedNavigations is null)
+        {
+            return false;
+        }
+
+        foreach (var (type, navigations) in projection.DerivedNavigations)
+        {
+            if (IsRelated(type) &&
+                navigations.TryGetValue(navName, out var derived) &&
+                derived.Arguments is not null)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    static bool IsRelated(Type type) =>
+        type.IsAssignableTo(typeof(TEntity)) ||
+        typeof(TEntity).IsAssignableTo(type);
+
+    static Dictionary<string, NavigationProjectionInfo>? WithoutArguments(
+        Dictionary<string, NavigationProjectionInfo>? navigations,
+        HashSet<string> names)
+    {
+        if (navigations is null)
+        {
+            return null;
+        }
+
+        Dictionary<string, NavigationProjectionInfo>? copy = null;
+        foreach (var name in names)
+        {
+            if (navigations.TryGetValue(name, out var navigation) &&
+                navigation.Arguments is not null)
+            {
+                copy ??= new(navigations);
+                copy[name] = navigation with
+                {
+                    Arguments = null,
+                    IsWhole = true
+                };
+            }
+        }
+
+        return copy ?? navigations;
+    }
+
+    static Dictionary<Type, Dictionary<string, NavigationProjectionInfo>>? WithoutArguments(
+        Dictionary<Type, Dictionary<string, NavigationProjectionInfo>>? derivedNavigations,
+        HashSet<string> names)
+    {
+        if (derivedNavigations is null)
+        {
+            return null;
+        }
+
+        Dictionary<Type, Dictionary<string, NavigationProjectionInfo>>? copy = null;
+        foreach (var (type, navigations) in derivedNavigations)
+        {
+            if (!IsRelated(type))
+            {
+                continue;
+            }
+
+            var updated = WithoutArguments(navigations, names);
+            if (!ReferenceEquals(updated, navigations))
+            {
+                copy ??= new(derivedNavigations);
+                copy[type] = updated!;
+            }
+        }
+
+        return copy ?? derivedNavigations;
     }
 
     static bool IsWhole(FieldProjectionInfo projection, string navName) =>
