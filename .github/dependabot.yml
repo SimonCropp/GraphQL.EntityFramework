@@ -5,3 +5,10 @@ updates:
   schedule:
     interval: daily
   open-pull-requests-limit: 10
+  ignore:
+  # The analyzer is built against Roslyn and loaded by the compiler, both in this build and in
+  # consumers' builds via the package. A compiler rejects an analyzer referencing a newer Roslyn
+  # than itself (CS9057), so Roslyn must not move past the compiler of the SDK in global.json.
+  # Roslyn's assembly version is major.minor.0.0, so patch updates are safe.
+  - dependency-name: "Microsoft.CodeAnalysis*"
+    update-types: ["version-update:semver-major", "version-update:semver-minor"]
