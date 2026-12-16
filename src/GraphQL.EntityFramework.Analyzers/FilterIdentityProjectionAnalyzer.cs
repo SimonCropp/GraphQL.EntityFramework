@@ -97,8 +97,11 @@ public class FilterIdentityProjectionAnalyzer : DiagnosticAnalyzer
         filterLambda = null;
         entityType = null;
 
+        // Every list.Add and DbSet.Add reaches here, so rule them out before binding: a filter is
+        // always a lambda, and nothing below reports without one
         if (invocation.Expression is not MemberAccessExpressionSyntax memberAccess ||
-            memberAccess.Name.Identifier.Text != "Add")
+            memberAccess.Name.Identifier.Text != "Add" ||
+            !invocation.ArgumentList.HasLambdaArgument())
         {
             return false;
         }

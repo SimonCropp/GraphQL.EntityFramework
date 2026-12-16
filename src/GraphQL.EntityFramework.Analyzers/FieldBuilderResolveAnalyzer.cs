@@ -17,14 +17,19 @@ public class FieldBuilderResolveAnalyzer : DiagnosticAnalyzer
     {
         var invocation = (InvocationExpressionSyntax)context.Node;
 
-        // Check if this is a Resolve or ResolveAsync call
-        if (!IsFieldBuilderResolveCall(invocation, context.SemanticModel, out var lambdaExpression))
+        // Syntax first: a container.Resolve<T>() in DI code never gets bound
+        if (!IsResolveCallWithLambda(invocation))
         {
             return;
         }
 
-        // Check if we're within an EfGraphType class
+        // Then the cheap declared-symbol check, so Resolve calls in plain graph types skip binding
         if (!IsInEfGraphType(invocation, context.SemanticModel))
+        {
+            return;
+        }
+
+        if (!IsFieldBuilderResolveCall(invocation, context.SemanticModel, out var lambdaExpression))
         {
             return;
         }
@@ -68,19 +73,6 @@ public class FieldBuilderResolveAnalyzer : DiagnosticAnalyzer
     {
         lambdaExpression = null;
 
-        // Check method name is Resolve, ResolveAsync, ResolveList, or ResolveListAsync
-        if (invocation.Expression is not MemberAccessExpressionSyntax memberAccess)
-        {
-            return false;
-        }
-
-        var methodName = memberAccess.Name.Identifier.Text;
-        if (methodName != "Resolve" && methodName != "ResolveAsync" &&
-            methodName != "ResolveList" && methodName != "ResolveListAsync")
-        {
-            return false;
-        }
-
         // Get the symbol info
         var symbolInfo = semanticModel.GetSymbolInfo(invocation);
         if (symbolInfo.Symbol is not IMethodSymbol methodSymbol)
@@ -114,6 +106,15 @@ public class FieldBuilderResolveAnalyzer : DiagnosticAnalyzer
 
         return false;
     }
+
+    // A Resolve, ResolveAsync, ResolveList or ResolveListAsync call with a lambda argument. Both
+    // rules read a lambda: GQLEF002 the resolver, GQLEF003 the projection.
+    static bool IsResolveCallWithLambda(InvocationExpressionSyntax invocation) =>
+        invocation.Expression is MemberAccessExpressionSyntax
+        {
+            Name.Identifier.Text: "Resolve" or "ResolveAsync" or "ResolveList" or "ResolveListAsync"
+        } &&
+        invocation.ArgumentList.HasLambdaArgument();
 
     static ITypeSymbol? GetReceiverType(IMethodSymbol method)
     {
