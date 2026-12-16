@@ -53,6 +53,16 @@ jobs:
       - name: Build
         run: dotnet build src --configuration Release ${{ env.VERSION_ARGUMENT }}
 
+      # Some runner VMs have disks that report a physical sector size LocalDB cannot handle, and
+      # every instance then fails to start (error 5173, "misaligned log IOs"). Forcing a 4 KB
+      # sector size is Microsoft's documented workaround.
+      - name: Force a LocalDB-compatible disk sector size
+        shell: pwsh
+        run: |
+          $key = 'HKLM:\SYSTEM\CurrentControlSet\Services\stornvme\Parameters\Device'
+          New-Item -Path $key -Force | Out-Null
+          New-ItemProperty -Path $key -Name ForcedPhysicalSectorSizeInBytes -PropertyType MultiString -Value '* 4095' -Force | Out-Null
+
       - name: Test
         run: dotnet test --solution src/GraphQL.EntityFramework.slnx --configuration Release --no-build --no-restore
 
