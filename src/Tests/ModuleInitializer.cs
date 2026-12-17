@@ -3,6 +3,7 @@
     [ModuleInitializer]
     public static void Init()
     {
+        VerifierSettings.AddExtraSettings(_ => _.OmitTrailingIndentSpace = true);
         VerifierSettings.IgnoreMember("HasTransaction");
         VerifierSettings.ScrubLinesWithReplace(_ => VersionRegex().Replace(_, "Version={Scrubbed}"));
         VerifierSettings.Inline(maxLines: 10, applyMaxLinesToExisting: true);
